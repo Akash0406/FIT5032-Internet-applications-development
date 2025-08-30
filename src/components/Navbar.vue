@@ -23,6 +23,9 @@
           <li v-if="user" class="nav-item">
             <RouterLink class="nav-link" to="/dashboard">Dashboard</RouterLink>
           </li>
+          <li v-if="user" class="nav-item">
+            <RouterLink class="nav-link" to="/workshops">Workshops</RouterLink>
+          </li>
         </ul>
 
         <ul class="navbar-nav ms-auto">
@@ -59,4 +62,21 @@
   </nav>
 </template>
 
-<script setup></script>
+<script setup>
+import { ref, onMounted } from "vue";
+import { useRouter, RouterLink } from "vue-router";
+import { getCurrentUser, logout } from "@/services/authService";
+
+const router = useRouter();
+const user = ref(null);
+
+onMounted(() => {
+  user.value = getCurrentUser();
+});
+
+function onLogout() {
+  logout();
+  user.value = null;
+  router.push({ name: "home" });
+}
+</script>

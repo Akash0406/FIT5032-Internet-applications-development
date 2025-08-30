@@ -95,6 +95,7 @@
 <script setup>
 import { reactive, ref } from "vue";
 import { useRouter, RouterLink } from "vue-router";
+import { registerUser } from "@/services/authService";
 
 const router = useRouter();
 
@@ -126,5 +127,18 @@ function validate() {
 async function onSubmit() {
   if (!validate()) return;
   submitting.value = true;
+  try {
+    await registerUser({
+      name: name.value,
+      email: email.value,
+      password: password.value,
+    });
+    success.value = true;
+    setTimeout(() => router.push({ name: "signin" }), 900);
+  } catch (e) {
+    errors.email = e.message || "Registration failed.";
+  } finally {
+    submitting.value = false;
+  }
 }
 </script>

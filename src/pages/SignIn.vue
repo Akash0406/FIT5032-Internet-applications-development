@@ -58,6 +58,7 @@
 <script setup>
 import { ref } from "vue";
 import { useRouter, RouterLink, useRoute } from "vue-router";
+import { loginUser } from "@/services/authService";
 
 const router = useRouter();
 const route = useRoute();
@@ -76,5 +77,14 @@ async function onSubmit() {
   if (errors.value.email || errors.value.password) return;
 
   submitting.value = true;
+  try {
+    await loginUser({ email: email.value, password: password.value });
+    const redirect = route.query.redirect || "/dashboard";
+    router.push(redirect);
+  } catch (e) {
+    errorBanner.value = e.message || "Sign in failed.";
+  } finally {
+    submitting.value = false;
+  }
 }
 </script>

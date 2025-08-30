@@ -3,6 +3,8 @@ import Home from "@/pages/Home.vue";
 import SignIn from "@/pages/SignIn.vue";
 import SignUp from "@/pages/SignUp.vue";
 import Dashboard from "@/pages/Dashboard.vue";
+import Workshops from "@/pages/Workshops.vue";
+import { getCurrentUser } from "@/services/authService";
 
 const routes = [
   { path: "/", name: "home", component: Home },
@@ -14,6 +16,7 @@ const routes = [
     component: Dashboard,
     meta: { requiresAuth: true },
   },
+  { path: "/workshops", name: "workshops", component: Workshops },
 ];
 
 const router = createRouter({
