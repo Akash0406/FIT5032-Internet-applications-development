@@ -1,4 +1,5 @@
 <template>
+  <navbar />
   <div class="d-flex justify-content-center">
     <div class="col-12 col-md-8 col-lg-6">
       <div class="card shadow-sm">
@@ -30,6 +31,7 @@
 <script setup>
 import { onMounted, ref } from "vue";
 import { getCurrentUser } from "@/services/authService";
+import Navbar from "@/components/Navbar.vue";
 
 const user = ref(null);
 onMounted(() => {

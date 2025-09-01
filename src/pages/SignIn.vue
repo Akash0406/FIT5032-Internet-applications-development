@@ -1,4 +1,5 @@
 <template>
+  <Navbar />
   <div class="row justify-content-center">
     <div class="col-12 col-sm-10 col-md-8 col-lg-5">
       <div class="card shadow-sm">
@@ -59,6 +60,7 @@
 import { ref } from "vue";
 import { useRouter, RouterLink, useRoute } from "vue-router";
 import { loginUser } from "@/services/authService";
+import Navbar from "@/components/Navbar.vue";
 
 const router = useRouter();
 const route = useRoute();

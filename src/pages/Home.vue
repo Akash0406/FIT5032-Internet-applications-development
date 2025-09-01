@@ -1,4 +1,5 @@
 <template>
+  <Navbar />
   <div>
     <!-- main -->
     <section class="py-5 bg-light rounded-3">
@@ -112,6 +113,7 @@
 import { ref, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 import { getCurrentUser, logout } from "@/services/authService";
+import Navbar from "@/components/Navbar.vue";
 
 const user = ref(null);
 
