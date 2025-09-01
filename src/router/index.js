@@ -8,15 +8,30 @@ import { getCurrentUser } from "@/services/authService";
 
 const routes = [
   { path: "/", name: "home", component: Home },
-  { path: "/signin", name: "signin", component: SignIn },
-  { path: "/signup", name: "signup", component: SignUp },
+  {
+    path: "/signin",
+    name: "signin",
+    component: SignIn,
+    meta: { guestOnly: true },
+  },
+  {
+    path: "/signup",
+    name: "signup",
+    component: SignUp,
+    meta: { guestOnly: true },
+  },
   {
     path: "/dashboard",
     name: "dashboard",
     component: Dashboard,
     meta: { requiresAuth: true },
   },
-  { path: "/workshops", name: "workshops", component: Workshops },
+  {
+    path: "/workshops",
+    name: "workshops",
+    component: Workshops,
+    meta: { requiresAuth: true },
+  },
 ];
 
 const router = createRouter({
@@ -25,8 +40,13 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => {
+  const user = getCurrentUser();
   if (to.meta.requiresAuth && !getCurrentUser()) {
     return { name: "signin", query: { redirect: to.fullPath } };
+  }
+
+  if (to.meta.guestOnly && user) {
+    return { name: "home" };
   }
 });
 

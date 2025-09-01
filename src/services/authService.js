@@ -19,7 +19,7 @@ export function logout() {
   localStorage.removeItem(SESSION_KEY);
 }
 
-// Simple SHA-256 hashing using Web Crypto
+// SHA-256 hashing using Web Crypto
 async function hash(text) {
   const enc = new TextEncoder().encode(text);
   const buf = await crypto.subtle.digest("SHA-256", enc);
@@ -42,7 +42,7 @@ export async function registerUser({ name, email, password }) {
     name: name.trim(),
     email: email.trim(),
     passwordHash,
-    role: "youth", // default role (you can extend later)
+    role: "youth",
     createdAt: new Date().toISOString(),
   };
   users.push(newUser);
