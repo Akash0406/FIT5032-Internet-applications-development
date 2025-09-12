@@ -4,6 +4,7 @@ import SignIn from "@/pages/SignIn.vue";
 import SignUp from "@/pages/SignUp.vue";
 import Dashboard from "@/pages/Dashboard.vue";
 import Workshops from "@/pages/Workshops.vue";
+import About from "@/pages/About.vue";
 import { getCurrentUser } from "@/services/authService";
 
 const routes = [
@@ -30,6 +31,12 @@ const routes = [
     path: "/workshops",
     name: "workshops",
     component: Workshops,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/about",
+    name: "about",
+    component: About,
     meta: { requiresAuth: true },
   },
 ];

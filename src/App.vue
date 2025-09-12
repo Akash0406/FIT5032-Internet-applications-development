@@ -2,9 +2,13 @@
 import Navbar from "@/components/Navbar.vue";
 </script>
 <template>
-  <!-- <Navbar /> -->
+  <Navbar />
   <router-view />
-  <!-- <main class="container py-4">
-    <router-view />
-  </main> -->
 </template>
+
+<style>
+.nav-wrap,
+.navbar {
+  width: 100%;
+}
+</style>

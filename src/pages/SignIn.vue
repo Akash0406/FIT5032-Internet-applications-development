@@ -1,6 +1,5 @@
 <template>
-  <Navbar />
-  <div class="row justify-content-center">
+  <div class="row page-container justify-content-center">
     <div class="col-12 col-sm-10 col-md-8 col-lg-5">
       <div class="card shadow-sm">
         <div class="card-body">
@@ -90,3 +89,9 @@ async function onSubmit() {
   }
 }
 </script>
+
+<style>
+.page-container {
+  padding-top: 100px;
+}
+</style>

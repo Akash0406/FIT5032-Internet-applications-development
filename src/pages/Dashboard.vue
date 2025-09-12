@@ -1,6 +1,5 @@
 <template>
-  <navbar />
-  <div class="d-flex justify-content-center">
+  <div class="d-flex justify-content-center page-container">
     <div class="col-12 col-md-8 col-lg-6">
       <div class="card shadow-sm">
         <div class="card-body text-center">
@@ -38,3 +37,9 @@ onMounted(() => {
   user.value = getCurrentUser();
 });
 </script>
+
+<style>
+.page-container {
+  padding-top: 100px;
+}
+</style>
