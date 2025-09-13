@@ -15,6 +15,7 @@
             />
             <p class="mb-1"><strong>Name:</strong> {{ user.displayName }}</p>
             <p class="mb-1"><strong>Email:</strong> {{ user.email }}</p>
+            <p class="mb-1"><strong>Email:</strong> {{ user }}</p>
           </div>
 
           <div v-else class="text-muted">

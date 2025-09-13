@@ -19,7 +19,7 @@
                 v-model.trim="name"
                 class="form-control"
                 type="text"
-                placeholder="Akash Kumar Singh"
+                placeholder="Emma Williams"
               />
               <div v-if="errors.name" class="text-danger small mt-1">
                 {{ errors.name }}
@@ -77,6 +77,37 @@
               </div>
             </div>
 
+            <div class="mb-3">
+              <label class="form-label d-block mb-2">I am</label>
+              <div class="d-flex gap-3">
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="radio"
+                    id="role-youth"
+                    value="youth"
+                    v-model="role"
+                  />
+                  <label class="form-check-label" for="role-youth">Youth</label>
+                </div>
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="radio"
+                    id="role-counsellor"
+                    value="counsellor"
+                    v-model="role"
+                  />
+                  <label class="form-check-label" for="role-counsellor"
+                    >Counsellor</label
+                  >
+                </div>
+              </div>
+              <div v-if="errors.role" class="text-danger small mt-1">
+                {{ errors.role }}
+              </div>
+            </div>
+
             <button class="btn btn-primary w-100" :disabled="submitting">
               <span
                 v-if="submitting"
@@ -108,19 +139,28 @@ const name = ref("");
 const email = ref("");
 const password = ref("");
 const confirm = ref("");
-const showPass = ref(false);
+const role = ref("");
 
-const errors = ref({ name: "", email: "", password: "", confirm: "" });
+const showPass = ref(false);
+const errors = ref({
+  name: "",
+  email: "",
+  password: "",
+  confirm: "",
+  role: "",
+});
 const submitting = ref(false);
 const success = ref(false);
 const errorBanner = ref("");
 
-// validates signup fields
+// validates signup fields incl. role
 function validate() {
-  errors.value = { name: "", email: "", password: "", confirm: "" };
+  errors.value = { name: "", email: "", password: "", confirm: "", role: "" };
   const n = name.value.trim();
   const e = email.value.trim().toLowerCase();
   const p = password.value;
+  const validRole = role.value === "youth" || role.value === "counsellor";
+
   if (n.length < 2) errors.value.name = "Please enter your full name.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
     errors.value.email = "Enter a valid email address.";
@@ -129,15 +169,12 @@ function validate() {
       "Password must be 8+ chars with a letter and a number.";
   }
   if (p !== confirm.value) errors.value.confirm = "Passwords do not match.";
-  return (
-    !errors.value.name &&
-    !errors.value.email &&
-    !errors.value.password &&
-    !errors.value.confirm
-  );
+  if (!validRole) errors.value.role = "Please select Youth or Counsellor.";
+
+  return Object.values(errors.value).every((v) => !v);
 }
 
-// creates user and navigates using replace
+// creates user and stores role, then redirects
 async function onSubmit() {
   errorBanner.value = "";
   success.value = false;
@@ -149,6 +186,7 @@ async function onSubmit() {
       name: name.value.trim(),
       email: email.value.trim().toLowerCase(),
       password: password.value,
+      role: role.value,
     });
     success.value = true;
     router.replace({ name: "dashboard" });

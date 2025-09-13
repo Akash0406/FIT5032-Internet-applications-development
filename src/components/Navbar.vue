@@ -164,7 +164,6 @@ onUnmounted(() => {
 
 const displayName = computed(() => {
   if (!user.value) return "";
-  console.log("Current user", user.value.displayName);
   return user.value.displayName || user.value.email || "Account";
 });
 

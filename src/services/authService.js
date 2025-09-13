@@ -1,60 +1,68 @@
 import { auth, db } from "@/firebase";
 import {
   createUserWithEmailAndPassword,
-  updateProfile,
   signInWithEmailAndPassword,
-  sendPasswordResetEmail,
   onAuthStateChanged,
+  updateProfile,
+  sendPasswordResetEmail,
   signOut,
 } from "firebase/auth";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 
-// Sign up (Name, Email, Password) + create minimal user doc (no pre-read)
-export async function registerUser({ name, email, password }) {
+// creates user, sets displayName, and stores role in Firestore
+export async function registerUser({ name, email, password, role }) {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
-  await updateProfile(cred.user, { displayName: name });
-
-  // First write only; no need to merge or pre-read for your basic fl
+  if (name) await updateProfile(cred.user, { displayName: name });
+  await setDoc(
+    doc(db, "users", cred.user.uid),
+    {
+      uid: cred.user.uid,
+      name: name || "",
+      email,
+      role, // 'youth' | 'counsellor'
+      createdAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
   return cred.user;
 }
 
-// Sign in
-export async function loginUser({ email, password }) {
-  const cred = await signInWithEmailAndPassword(auth, email, password);
-  return cred.user;
+// logs in a user with email/password
+export function loginUser({ email, password }) {
+  return signInWithEmailAndPassword(auth, email, password);
 }
 
-// Password reset
-export async function resetPassword(email) {
-  await sendPasswordResetEmail(auth, email);
+// sends a password reset email
+export function resetPassword(email) {
+  return sendPasswordResetEmail(auth, email);
 }
 
-// Auth helpers
-export function getCurrentUser() {
-  return auth.currentUser;
-}
+// subscribes to auth state changes
 export function onUserStateChange(cb) {
   return onAuthStateChanged(auth, cb);
 }
-export async function logout() {
-  await signOut(auth);
+
+// returns the current user
+export function getCurrentUser() {
+  return auth.currentUser;
 }
 
-// Friendlier messages
+// signs out the current user
+export function logout() {
+  return signOut(auth);
+}
+
+// maps Firebase errors to readable messages
 export function mapAuthError(err) {
   const code = err?.code || "";
-  switch (code) {
-    case "auth/invalid-email":
-      return "That email address looks invalid.";
-    case "auth/user-disabled":
-      return "This account has been disabled.";
-    case "auth/user-not-found":
-      return "No account found with that email.";
-    case "auth/wrong-password":
-      return "Incorrect password. Please try again.";
-    case "auth/too-many-requests":
-      return "Too many attempts. Please wait a moment and try again.";
-    default:
-      return err?.message || "Something went wrong.";
-  }
+  const map = {
+    "auth/invalid-email": "Invalid email address.",
+    "auth/user-disabled": "This account is disabled.",
+    "auth/user-not-found": "No account found with this email.",
+    "auth/wrong-password": "Incorrect password.",
+    "auth/email-already-in-use": "Email is already registered.",
+    "auth/weak-password": "Password is too weak.",
+    "auth/too-many-requests": "Too many attempts. Try again later.",
+  };
+  return map[code] || "Something went wrong. Please try again.";
 }
