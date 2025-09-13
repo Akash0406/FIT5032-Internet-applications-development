@@ -5,6 +5,7 @@ import SignUp from "@/pages/SignUp.vue";
 import Dashboard from "@/pages/Dashboard.vue";
 import Workshops from "@/pages/Workshops.vue";
 import About from "@/pages/About.vue";
+import Onboarding from "@/pages/Onboarding.vue";
 import { getCurrentUser, onUserStateChange } from "@/services/authService";
 import { db } from "@/firebase";
 import { doc, getDoc } from "firebase/firestore";
@@ -12,7 +13,7 @@ import { doc, getDoc } from "firebase/firestore";
 let cachedUser = getCurrentUser() || null;
 let authReady = false;
 const authReadyPromise = new Promise((resolve) => {
-  // listens once to mark auth ready, keeps listening to keep cachedUser fresh
+  // i keep auth user in sync and resolve once when ready
   onUserStateChange((u) => {
     cachedUser = u;
     if (!authReady) {
@@ -54,6 +55,12 @@ const routes = [
     component: About,
     meta: { requiresAuth: true },
   },
+  {
+    path: "/onboarding",
+    name: "onboarding",
+    component: Onboarding,
+    meta: { requiresAuth: true, allowIncompleteProfile: true },
+  },
 ];
 
 const router = createRouter({
@@ -61,19 +68,19 @@ const router = createRouter({
   routes,
 });
 
-// waits for first auth event, then returns live cached user
+// i wait for first auth event, then return live user
 function ensureAuthReady() {
   return authReady ? Promise.resolve(cachedUser) : authReadyPromise;
 }
 
-// gets user role from Firestore if a route specifies meta.role
-async function getUserRole(uid) {
+// i fetch the latest user doc every time
+async function getUserDoc(uid) {
   if (!uid) return null;
   const snap = await getDoc(doc(db, "users", uid));
-  return snap.exists() ? snap.data().role : null;
+  return snap.exists() ? snap.data() : null;
 }
 
-// global guard for auth + optional role checks
+// i protect routes, enforce onboarding, and optional role
 router.beforeEach(async (to) => {
   const user = await ensureAuthReady();
 
@@ -85,9 +92,16 @@ router.beforeEach(async (to) => {
     return { name: "home" };
   }
 
+  if (user && !to.meta.allowIncompleteProfile) {
+    const d = await getUserDoc(user.uid);
+    if (!d || d.profileComplete !== true) {
+      if (to.name !== "onboarding") return { name: "onboarding" };
+    }
+  }
+
   if (to.meta.role) {
-    const role = await getUserRole(user?.uid);
-    if (role !== to.meta.role) return { name: "unauthorized" };
+    const d = await getUserDoc(user?.uid);
+    if (!d || d.role !== to.meta.role) return { name: "unauthorized" };
   }
 });
 

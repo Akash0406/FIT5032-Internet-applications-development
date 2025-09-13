@@ -7,9 +7,15 @@ import {
   sendPasswordResetEmail,
   signOut,
 } from "firebase/auth";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import {
+  doc,
+  setDoc,
+  getDoc,
+  updateDoc,
+  serverTimestamp,
+} from "firebase/firestore";
 
-// creates user, sets displayName, and stores role in Firestore
+// creates user and saves base profile with role
 export async function registerUser({ name, email, password, role }) {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   if (name) await updateProfile(cred.user, { displayName: name });
@@ -20,6 +26,7 @@ export async function registerUser({ name, email, password, role }) {
       name: name || "",
       email,
       role, // 'youth' | 'counsellor'
+      profileComplete: false,
       createdAt: serverTimestamp(),
     },
     { merge: true }
@@ -27,32 +34,43 @@ export async function registerUser({ name, email, password, role }) {
   return cred.user;
 }
 
-// logs in a user with email/password
+// logs in with email/password
 export function loginUser({ email, password }) {
   return signInWithEmailAndPassword(auth, email, password);
 }
 
-// sends a password reset email
+// sends password reset email
 export function resetPassword(email) {
   return sendPasswordResetEmail(auth, email);
 }
 
-// subscribes to auth state changes
+// subscribes to auth changes
 export function onUserStateChange(cb) {
   return onAuthStateChanged(auth, cb);
 }
 
-// returns the current user
+// returns current user
 export function getCurrentUser() {
   return auth.currentUser;
 }
 
-// signs out the current user
+// signs out
 export function logout() {
   return signOut(auth);
 }
 
-// maps Firebase errors to readable messages
+// fetches user document
+export async function fetchUserDoc(uid) {
+  const snap = await getDoc(doc(db, "users", uid));
+  return snap.exists() ? snap.data() : null;
+}
+
+// updates user document fields
+export async function updateUserDoc(uid, data) {
+  await updateDoc(doc(db, "users", uid), data);
+}
+
+// maps firebase errors to readable text
 export function mapAuthError(err) {
   const code = err?.code || "";
   const map = {

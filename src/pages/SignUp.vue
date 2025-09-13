@@ -9,7 +9,7 @@
             {{ errorBanner }}
           </div>
           <div v-if="success" class="alert alert-success py-2">
-            Account created. Redirecting…
+            Account created. Let’s set up your profile…
           </div>
 
           <form @submit.prevent="onSubmit" novalidate>
@@ -153,33 +153,29 @@ const submitting = ref(false);
 const success = ref(false);
 const errorBanner = ref("");
 
-// validates signup fields incl. role
+// validates signup fields incl role
 function validate() {
   errors.value = { name: "", email: "", password: "", confirm: "", role: "" };
   const n = name.value.trim();
   const e = email.value.trim().toLowerCase();
   const p = password.value;
   const validRole = role.value === "youth" || role.value === "counsellor";
-
   if (n.length < 2) errors.value.name = "Please enter your full name.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
     errors.value.email = "Enter a valid email address.";
-  if (!(p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p))) {
+  if (!(p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p)))
     errors.value.password =
       "Password must be 8+ chars with a letter and a number.";
-  }
   if (p !== confirm.value) errors.value.confirm = "Passwords do not match.";
   if (!validRole) errors.value.role = "Please select Youth or Counsellor.";
-
   return Object.values(errors.value).every((v) => !v);
 }
 
-// creates user and stores role, then redirects
+// creates user and routes to onboarding
 async function onSubmit() {
   errorBanner.value = "";
   success.value = false;
   if (!validate()) return;
-
   submitting.value = true;
   try {
     await registerUser({
@@ -189,7 +185,7 @@ async function onSubmit() {
       role: role.value,
     });
     success.value = true;
-    router.replace({ name: "dashboard" });
+    router.replace({ name: "onboarding" });
   } catch (e) {
     errorBanner.value = mapAuthError(e);
   } finally {
