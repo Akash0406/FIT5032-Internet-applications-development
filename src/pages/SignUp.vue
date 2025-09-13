@@ -13,8 +13,8 @@
                 v-model.trim="name"
                 class="form-control"
                 type="text"
+                placeholder="Akash Kumar Singh"
                 required
-                placeholder="Emma Williams"
               />
               <div v-if="errors.name" class="text-danger small mt-1">
                 {{ errors.name }}
@@ -28,8 +28,8 @@
                 v-model.trim="email"
                 class="form-control"
                 type="email"
+                autocomplete="username"
                 required
-                placeholder="emma@example.com"
               />
               <div v-if="errors.email" class="text-danger small mt-1">
                 {{ errors.email }}
@@ -42,30 +42,42 @@
               <input
                 v-model="password"
                 class="form-control"
-                type="password"
+                :type="showPass ? 'text' : 'password'"
+                autocomplete="new-password"
                 required
-                minlength="8"
               />
               <div class="form-text">
-                Must be at least 8 characters, include a letter and a number.
+                8+ chars, include a letter and a number.
               </div>
               <div v-if="errors.password" class="text-danger small mt-1">
                 {{ errors.password }}
               </div>
             </div>
 
-            <!-- Confirm Password -->
+            <!-- Confirm -->
             <div class="mb-3">
               <label class="form-label">Confirm Password</label>
               <input
                 v-model="confirm"
                 class="form-control"
-                type="password"
+                :type="showPass ? 'text' : 'password'"
                 required
               />
               <div v-if="errors.confirm" class="text-danger small mt-1">
                 {{ errors.confirm }}
               </div>
+            </div>
+
+            <div class="form-check mb-3">
+              <input
+                id="showPass"
+                class="form-check-input"
+                type="checkbox"
+                v-model="showPass"
+              />
+              <label class="form-check-label small" for="showPass"
+                >Show password</label
+              >
             </div>
 
             <button class="btn btn-primary w-100" :disabled="submitting">
@@ -82,9 +94,11 @@
             </p>
           </form>
 
-          <!-- Success alert -->
           <div v-if="success" class="alert alert-success mt-3">
-            Account created. Redirecting to sign in…
+            Account created. Redirecting…
+          </div>
+          <div v-if="errorBanner" class="alert alert-danger mt-3">
+            {{ errorBanner }}
           </div>
         </div>
       </div>
@@ -93,10 +107,9 @@
 </template>
 
 <script setup>
-import { reactive, ref } from "vue";
+import { ref } from "vue";
 import { useRouter, RouterLink } from "vue-router";
-import { registerUser } from "@/services/authService";
-import Navbar from "@/components/Navbar.vue";
+import { registerUser, mapAuthError } from "@/services/authService";
 
 const router = useRouter();
 
@@ -104,45 +117,62 @@ const name = ref("");
 const email = ref("");
 const password = ref("");
 const confirm = ref("");
+const showPass = ref(false);
+
+const errors = ref({ name: "", email: "", password: "", confirm: "" });
 const submitting = ref(false);
 const success = ref(false);
-const errors = reactive({ name: "", email: "", password: "", confirm: "" });
+const errorBanner = ref("");
+
+function isEmail(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+}
+function strongPassword(v) {
+  return v.length >= 8 && /[A-Za-z]/.test(v) && /[0-9]/.test(v);
+}
 
 function validate() {
-  errors.name = name.value.length < 2 ? "Please enter your full name." : "";
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  errors.email = emailRegex.test(email.value)
-    ? ""
-    : "Enter a valid email address.";
-  const hasLetter = /[A-Za-z]/.test(password.value);
-  const hasNumber = /[0-9]/.test(password.value);
-  errors.password =
-    password.value.length < 8 || !hasLetter || !hasNumber
-      ? "Password must be 8+ chars and include a letter and a number."
-      : "";
-  errors.confirm =
-    password.value !== confirm.value ? "Passwords do not match." : "";
-  return !errors.name && !errors.email && !errors.password && !errors.confirm;
+  errors.value = { name: "", email: "", password: "", confirm: "" };
+  const n = name.value.trim();
+  const e = email.value.trim().toLowerCase();
+  const p = password.value;
+
+  if (n.length < 2) errors.value.name = "Please enter your full name.";
+  if (!isEmail(e)) errors.value.email = "Enter a valid email address.";
+  if (!strongPassword(p))
+    errors.value.password =
+      "Password must be 8+ chars and include a letter and a number.";
+  if (p !== confirm.value) errors.value.confirm = "Passwords do not match.";
+
+  return (
+    !errors.value.name &&
+    !errors.value.email &&
+    !errors.value.password &&
+    !errors.value.confirm
+  );
 }
 
 async function onSubmit() {
+  errorBanner.value = "";
   if (!validate()) return;
+
   submitting.value = true;
   try {
     await registerUser({
-      name: name.value,
-      email: email.value,
+      name: name.value.trim(),
+      email: email.value.trim().toLowerCase(),
       password: password.value,
     });
     success.value = true;
-    setTimeout(() => router.push({ name: "signin" }), 900);
+    setTimeout(() => router.push({ name: "dashboard" }), 900);
   } catch (e) {
-    errors.email = e.message || "Registration failed.";
+    errorBanner.value = mapAuthError(e);
   } finally {
     submitting.value = false;
   }
 }
 </script>
+
 <style>
 .page-container {
   padding-top: 100px;

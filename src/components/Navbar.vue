@@ -24,6 +24,7 @@
         </button>
 
         <div id="mainNav" class="collapse navbar-collapse">
+          <!-- CENTER NAV -->
           <ul class="navbar-nav center-nav mx-auto">
             <!-- dashboard link for signed-in users -->
             <li v-if="user" class="nav-item">
@@ -89,9 +90,9 @@
             </li>
           </ul>
 
-          <!-- account actions -->
+          <!-- ACCOUNT ACTIONS -->
           <div class="d-flex align-items-center gap-2 ms-auto">
-            <!-- logged OUT: show Sign In / Sign Up buttons -->
+            <!-- logged OUT -->
             <template v-if="!user">
               <RouterLink
                 to="/signin"
@@ -105,7 +106,7 @@
               >
             </template>
 
-            <!-- logged IN: username dropdown with Logout -->
+            <!-- logged IN -->
             <li v-else class="nav-item dropdown list-unstyled">
               <a
                 class="nav-link dropdown-toggle text-white"
@@ -113,7 +114,7 @@
                 role="button"
                 data-bs-toggle="dropdown"
               >
-                {{ user.name || user.email }}
+                {{ displayName }}
               </a>
               <ul class="dropdown-menu dropdown-menu-end">
                 <li>
@@ -140,18 +141,35 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRouter, RouterLink } from "vue-router";
-import { getCurrentUser, logout } from "@/services/authService";
+import {
+  getCurrentUser,
+  onUserStateChange,
+  logout,
+} from "@/services/authService";
 
 const router = useRouter();
-const user = ref(null);
+const user = ref(getCurrentUser());
+
+let unsubscribe = null;
 onMounted(() => {
-  user.value = getCurrentUser();
+  unsubscribe = onUserStateChange((u) => {
+    user.value = u;
+  });
+});
+onUnmounted(() => {
+  if (typeof unsubscribe === "function") unsubscribe();
 });
 
-function onLogout() {
-  logout();
+const displayName = computed(() => {
+  if (!user.value) return "";
+  console.log("Current user", user.value.displayName);
+  return user.value.displayName || user.value.email || "Account";
+});
+
+async function onLogout() {
+  await logout();
   user.value = null;
   router.push({ name: "home" });
 }
@@ -166,9 +184,10 @@ function onLogout() {
   pointer-events: auto;
 }
 
+/* Brand */
 .bg-brand {
   background: #4b2e83;
-} /* deep purple like reference */
+} /* deep purple */
 .navbar-toggler {
   filter: invert(1);
 } /* white burger */
@@ -189,7 +208,7 @@ function onLogout() {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1.25rem; /* equal gaps between buttons */
+  gap: 1.25rem;
   flex: 1 1 auto;
 }
 .center-nav > .nav-item > .nav-link {
@@ -207,14 +226,15 @@ function onLogout() {
   color: #0b0b0b;
 }
 
+/* Small screens: rounded corners only */
 .navbar {
-  border-radius: 10px; /* default for small screens */
+  border-radius: 10px;
 }
 
-/* show dropdowns on hover for desktop (nice UX) */
+/* Desktop: pill shape */
 @media (min-width: 992px) {
   .navbar {
-    border-radius: 10rem; /* full pill shape */
+    border-radius: 10rem;
   }
 }
 </style>

@@ -13,9 +13,8 @@
               width="84"
               height="84"
             />
-            <p class="mb-1"><strong>Name:</strong> {{ user.name }}</p>
+            <p class="mb-1"><strong>Name:</strong> {{ user.displayName }}</p>
             <p class="mb-1"><strong>Email:</strong> {{ user.email }}</p>
-            <p class="mb-0"><strong>Role:</strong> {{ user.role }}</p>
           </div>
 
           <div v-else class="text-muted">
