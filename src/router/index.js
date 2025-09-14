@@ -68,6 +68,18 @@ const routes = [
     component: EmergencySupport,
     meta: { requiresAuth: true, allowIncompleteProfile: true },
   },
+  {
+    path: "/accessibility",
+    name: "accessibility",
+    component: EmergencySupport,
+    meta: { requiresAuth: true, allowIncompleteProfile: true },
+  },
+  {
+    path: "/events",
+    name: "/events",
+    component: Workshops,
+    meta: { requiresAuth: true, allowIncompleteProfile: true },
+  },
 ];
 
 const router = createRouter({

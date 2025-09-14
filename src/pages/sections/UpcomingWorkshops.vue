@@ -9,8 +9,13 @@
       </div>
       <p class="text-muted mb-4">Hand-picked sessions happening soon.</p>
 
-      <div class="row g-4">
-        <div v-for="w in topThree" :key="w.id" class="col-12 col-md-6 col-lg-4">
+      <div v-if="loading" class="text-center py-4">
+        <div class="spinner-border"></div>
+      </div>
+      <div v-else-if="error" class="alert alert-danger">{{ error }}</div>
+
+      <div v-else class="row g-4">
+        <div v-for="w in topN" :key="w.id" class="col-12 col-md-6 col-lg-4">
           <div class="card h-100 shadow-sm">
             <div class="card-body">
               <div class="d-flex align-items-center mb-2">
@@ -22,7 +27,7 @@
               <h3 class="h5 mb-1">{{ w.title }}</h3>
               <p class="text-muted mb-3">{{ w.summary }}</p>
               <ul class="list-inline small text-muted mb-3">
-                <li v-for="t in w.tags" :key="t" class="list-inline-item">
+                <li v-for="t in w.tags || []" :key="t" class="list-inline-item">
                   #{{ t }}
                 </li>
               </ul>
@@ -32,70 +37,59 @@
             </div>
           </div>
         </div>
-      </div>
 
-      <div v-if="topThree.length === 0" class="alert alert-info mt-3">
-        No upcoming workshops right now.
+        <div v-if="topN.length === 0" class="col-12">
+          <div class="alert alert-info mb-0">
+            No upcoming workshops right now.
+          </div>
+        </div>
       </div>
     </div>
   </section>
 </template>
 
 <script setup>
-import { computed } from "vue";
+// loads next N upcoming workshops
+import { ref, computed, onMounted } from "vue";
+import { RouterLink } from "vue-router";
+import { getAllWorkshops } from "@/services/workshopService";
 
-// selects and formats the next three workshops
-const props = defineProps({
-  items: {
-    type: Array,
-    default: () => [
-      {
-        id: "w1",
-        title: "Managing Exam Stress",
-        date: "2025-10-03T10:00:00+10:00",
-        mode: "Online",
-        tags: ["stress", "study"],
-        summary: "Tools to handle exam pressure and build balance.",
-      },
-      {
-        id: "w2",
-        title: "Mindfulness 101",
-        date: "2025-10-07T17:30:00+10:00",
-        mode: "In-person",
-        tags: ["mindfulness"],
-        summary: "Simple practices for daily calm and focus.",
-      },
-      {
-        id: "w3",
-        title: "Anxiety Skills Lab",
-        date: "2025-10-15T16:00:00+10:00",
-        mode: "Online",
-        tags: ["anxiety"],
-        summary: "Practical techniques for anxious moments.",
-      },
-      {
-        id: "w4",
-        title: "Building Resilience",
-        date: "2025-11-02T15:00:00+10:00",
-        mode: "In-person",
-        tags: ["resilience"],
-        summary: "Grow resilience with realistic routines.",
-      },
-    ],
-  },
-});
+const props = defineProps({ limit: { type: Number, default: 3 } });
 
-const topThree = computed(() => {
-  const now = new Date();
-  return props.items
-    .filter((w) => new Date(w.date) >= now)
-    .sort((a, b) => new Date(a.date) - new Date(b.date))
-    .slice(0, 3);
-});
+const loading = ref(true);
+const error = ref("");
+const items = ref([]);
+
+async function load() {
+  loading.value = true;
+  error.value = "";
+  try {
+    const all = await getAllWorkshops();
+    const now = new Date();
+    items.value = all
+      .filter((w) => new Date(w.date) >= now)
+      .sort((a, b) => new Date(a.date) - new Date(b.date))
+      .slice(0, props.limit);
+  } catch (e) {
+    error.value = "Could not load workshops.";
+  } finally {
+    loading.value = false;
+  }
+}
+
+const topN = computed(() => items.value);
 
 function dateLabel(iso) {
   const d = new Date(iso);
-  const opts = { weekday: "short", month: "short", day: "numeric" };
-  return d.toLocaleDateString(undefined, opts);
+  const opts = {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  };
+  return d.toLocaleString(undefined, opts);
 }
+
+onMounted(load);
 </script>
