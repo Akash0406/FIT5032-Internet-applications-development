@@ -6,6 +6,7 @@ import Dashboard from "@/pages/Dashboard.vue";
 import Workshops from "@/pages/Workshops.vue";
 import About from "@/pages/About.vue";
 import Onboarding from "@/pages/Onboarding.vue";
+import EmergencySupport from "@/pages/EmergencySupport.vue";
 import { getCurrentUser, onUserStateChange } from "@/services/authService";
 import { db } from "@/firebase";
 import { doc, getDoc } from "firebase/firestore";
@@ -61,6 +62,12 @@ const routes = [
     component: Onboarding,
     meta: { requiresAuth: true, allowIncompleteProfile: true },
   },
+  {
+    path: "/emergency",
+    name: "emergency",
+    component: EmergencySupport,
+    meta: { requiresAuth: true, allowIncompleteProfile: true },
+  },
 ];
 
 const router = createRouter({
@@ -68,19 +75,19 @@ const router = createRouter({
   routes,
 });
 
-// i wait for first auth event, then return live user
+// wait for first auth event, then return live user
 function ensureAuthReady() {
   return authReady ? Promise.resolve(cachedUser) : authReadyPromise;
 }
 
-// i fetch the latest user doc every time
+// fetch the latest user doc every time
 async function getUserDoc(uid) {
   if (!uid) return null;
   const snap = await getDoc(doc(db, "users", uid));
   return snap.exists() ? snap.data() : null;
 }
 
-// i protect routes, enforce onboarding, and optional role
+// protect routes, enforce onboarding, and optional role
 router.beforeEach(async (to) => {
   const user = await ensureAuthReady();
 

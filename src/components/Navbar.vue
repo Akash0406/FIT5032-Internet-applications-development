@@ -26,6 +26,9 @@
         <div id="mainNav" class="collapse navbar-collapse">
           <!-- CENTER NAV -->
           <ul class="navbar-nav center-nav mx-auto">
+            <li class="nav-item">
+              <RouterLink class="nav-link text-white" to="/">Home</RouterLink>
+            </li>
             <!-- dashboard link for signed-in users -->
             <li v-if="user" class="nav-item">
               <RouterLink class="nav-link text-white-50" to="/dashboard"
@@ -40,7 +43,7 @@
               >
             </li>
 
-            <!-- Events with Workshops inside -->
+            <!-- Events with Workshops -->
             <li class="nav-item dropdown">
               <a
                 class="nav-link dropdown-toggle text-white"
@@ -185,8 +188,9 @@ async function onLogout() {
 
 /* Brand */
 .bg-brand {
-  background: #4b2e83;
-} /* deep purple */
+  background: #212529;
+}
+/* deep purple */
 .navbar-toggler {
   filter: invert(1);
 } /* white burger */
