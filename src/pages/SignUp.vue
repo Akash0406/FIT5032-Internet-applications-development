@@ -19,7 +19,7 @@
                 v-model.trim="name"
                 class="form-control"
                 type="text"
-                placeholder="Emma Williams"
+                placeholder="Akash Kumar Singh"
               />
               <div v-if="errors.name" class="text-danger small mt-1">
                 {{ errors.name }}

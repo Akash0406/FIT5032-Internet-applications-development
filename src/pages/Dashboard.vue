@@ -375,6 +375,7 @@ function onFile(e) {
     return;
   }
   fileToUpload.value = f;
+  alert("Since Storage is not free, This is not implemented completely");
 }
 
 // uploads image and updates profile
