@@ -1,5 +1,4 @@
 <template>
-  <!-- ====== Existing "Upcoming Workshops" cards (unchanged) ====== -->
   <section id="upcoming" class="py-5">
     <div class="container">
       <div class="d-flex align-items-end justify-content-between mb-3">
@@ -48,7 +47,6 @@
     </div>
   </section>
 
-  <!-- ====== All Workshops — Interactive Table (server-side) ====== -->
   <section class="py-5 border-top">
     <div class="container">
       <div class="d-flex align-items-end justify-content-between mb-3">
@@ -61,10 +59,8 @@
         <strong>10 per page</strong>.
       </p>
 
-      <!-- Error stays visible but toolbar/table remain mounted -->
       <div v-if="tblError" class="alert alert-danger mb-3">{{ tblError }}</div>
 
-      <!-- Toolbar (ALWAYS MOUNTED) -->
       <div class="card shadow-sm mb-3">
         <div class="card-body">
           <div class="row g-2 align-items-end">
@@ -139,7 +135,7 @@
         </div>
       </div>
 
-      <!-- Table (ALWAYS MOUNTED) -->
+      <!-- Table -->
       <div class="card shadow-sm">
         <div class="table-responsive">
           <table
@@ -230,7 +226,6 @@
               </tr>
             </thead>
 
-            <!-- Loader lives INSIDE the table, so filters don't unmount -->
             <tbody v-if="tblLoading">
               <tr>
                 <td :colspan="9" class="text-center py-4">
@@ -321,9 +316,20 @@
         <div
           class="d-flex justify-content-between align-items-center p-3 border-top"
         >
-          <div class="small text-muted">
-            Showing 10 per page • Page {{ page }}
+          <div class="d-flex align-items-center gap-2">
+            <button
+              class="btn btn-outline-success"
+              :disabled="exporting || tblLoading"
+              @click="exportCsv"
+              aria-label="Export table to CSV"
+            >
+              {{ exporting ? "Exporting…" : "Export CSV" }}
+            </button>
+            <div class="small text-muted">
+              Showing 10 per page • Page {{ page }}
+            </div>
           </div>
+
           <div class="btn-group">
             <button
               class="btn btn-outline-secondary"
@@ -349,13 +355,13 @@
 </template>
 
 <script setup>
-// ===== Existing imports & logic for cards =====
 import { ref, computed, onMounted, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
   getAllWorkshops,
   fetchWorkshopsPage,
 } from "@/services/workshopService";
+const exporting = ref(false);
 
 const props = defineProps({ limit: { type: Number, default: 3 } });
 
@@ -394,21 +400,20 @@ function dateLabel(iso) {
   return d.toLocaleString(undefined, opts);
 }
 
-// ===== New: table (server-side) state & logic =====
 const tblLoading = ref(true);
 const tblError = ref("");
 const page = ref(1);
-const pageSize = 10; // fixed by spec
-const sortBy = ref("date"); // date | titleLower | hostNameLower | modeLower | participantsCount | capacity | ratingAvg
+const pageSize = 10;
+const sortBy = ref("date");
 const sortDir = ref("asc");
 const globalQuery = ref("");
 
 const filters = ref({ title: "", hostName: "", mode: "", tag: "" });
 
 // server paging
-const paged = ref([]); // current page items
-const nextCursor = ref(null); // cursor for next page
-const cursorStack = []; // simple back-stack if you want to extend prev
+const paged = ref([]);
+const nextCursor = ref(null);
+const cursorStack = [];
 
 // helpers
 const fmtDate = (iso) => {
@@ -472,6 +477,7 @@ async function loadTablePage({ reset = false } = {}) {
     }
     tblError.value = "";
   } catch (e) {
+    console.log(e);
     tblError.value = "Failed to load table.";
   } finally {
     tblLoading.value = false;
@@ -491,7 +497,6 @@ function setSort(key) {
 
 function clearFilters() {
   globalQuery.value = "";
-  // mutate fields (don't replace the object) to avoid input reset
   filters.value.title = "";
   filters.value.hostName = "";
   filters.value.mode = "";
@@ -507,26 +512,112 @@ function nextPage() {
 }
 function prevPage() {
   if (page.value <= 1 || tblLoading.value) return;
-  // simple: go back to page 1 (can be enhanced to true back-stack)
   page.value = 1;
   loadTablePage({ reset: true });
 }
 
-// react to search/filters/sort without unmounting inputs
 watch([globalQuery, () => filters.value], () => refreshTableDebounced(), {
   deep: true,
 });
 watch([sortBy, sortDir], () => refreshTableDebounced());
 
-// mount both: cards (existing) + first table page
 onMounted(() => {
   load();
   loadTablePage({ reset: true });
 });
+
+function escapeCsv(val) {
+  if (val === null || val === undefined) return "";
+  const s = String(val);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function toCsv(rows) {
+  return rows.map((r) => r.map(escapeCsv).join(",")).join("\n");
+}
+
+async function exportCsv() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const header = [
+      "Workshop",
+      "Hosted By",
+      "Date & Time",
+      "Mode",
+      "Participants",
+      "Capacity",
+      "Rating",
+      "Tags",
+      "Type",
+    ];
+
+    const rows = [];
+    let cursor = null;
+    let guard = 0;
+    do {
+      const { items, nextCursor: nc } = await fetchWorkshopsPage({
+        pageSize: 50,
+        pageCursor: cursor,
+        sortBy: sortBy.value,
+        sortDir: sortDir.value,
+        filters: {
+          title: filters.value.title,
+          hostName: filters.value.hostName,
+          mode: filters.value.mode,
+          tag: filters.value.tag,
+          global: globalQuery.value,
+        },
+      });
+
+      (items || []).forEach((r) => {
+        const dateStr = fmtDate(r.date || r.dateISO) || "";
+        const participants =
+          r.participantsCount ??
+          (Array.isArray(r.attendees) ? r.attendees.length : 0);
+        const rating =
+          r.ratingAvg ?? avgRating(r.ratingSum ?? 0, r.ratingCount ?? 0);
+        const tags = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+        const type = isUpcoming(r.date || r.dateISO) ? "Upcoming" : "Past";
+
+        rows.push([
+          r.title || "",
+          r.hostName || "",
+          dateStr,
+          (r.mode || "").toUpperCase(),
+          participants,
+          r.capacity ?? 0,
+          rating ? rating.toFixed(1) : "",
+          tags,
+          type,
+        ]);
+      });
+
+      cursor = nc || null;
+      guard++;
+    } while (cursor && guard < 200);
+
+    const csv = toCsv([header, ...rows]);
+
+    // BOM helps Excel open UTF-8 correctly
+    const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "workshops.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error(e);
+    tblError.value = "Export failed.";
+  } finally {
+    exporting.value = false;
+  }
+}
 </script>
 
 <style scoped>
-/* Make sortable headers look like links without underlines */
 th .btn-link {
   color: inherit;
 }
@@ -534,7 +625,6 @@ th .btn-link:hover {
   text-decoration: underline;
 }
 
-/* Improve small screens spacing */
 @media (max-width: 576px) {
   .table td,
   .table th {

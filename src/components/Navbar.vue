@@ -31,15 +31,14 @@
             </li>
             <!-- dashboard link for signed-in users -->
             <li v-if="user" class="nav-item">
-              <RouterLink class="nav-link text-white-50" to="/dashboard"
+              <RouterLink class="nav-link text-white" to="/dashboard"
                 >Dashboard</RouterLink
               >
             </li>
 
-            <!-- Resources hidden if not logged in -->
-            <li v-if="user" class="nav-item">
-              <RouterLink class="nav-link text-white" to="/resources"
-                >Resources</RouterLink
+            <li>
+              <RouterLink class="nav-link text-white" to="/workshops"
+                >Workshops</RouterLink
               >
             </li>
 
@@ -67,10 +66,10 @@
               </ul>
             </li>
 
-            <!-- Donate hidden if not logged in -->
+            <!-- Location hidden if not logged in -->
             <li v-if="user" class="nav-item">
-              <RouterLink class="nav-link text-white" to="/donate"
-                >Donate</RouterLink
+              <RouterLink class="nav-link text-white" to="/location"
+                >Location</RouterLink
               >
             </li>
 

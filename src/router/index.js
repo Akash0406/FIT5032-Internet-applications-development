@@ -10,6 +10,7 @@ import EmergencySupport from "@/pages/EmergencySupport.vue";
 import { getCurrentUser, onUserStateChange } from "@/services/authService";
 import { db } from "@/firebase";
 import { doc, getDoc } from "firebase/firestore";
+import Location from "@/pages/Location.vue";
 
 let cachedUser = getCurrentUser() || null;
 let authReady = false;
@@ -66,6 +67,12 @@ const routes = [
     path: "/emergency",
     name: "emergency",
     component: EmergencySupport,
+    meta: { requiresAuth: true, allowIncompleteProfile: true },
+  },
+  {
+    path: "/location",
+    name: "location",
+    component: Location,
     meta: { requiresAuth: true, allowIncompleteProfile: true },
   },
   {

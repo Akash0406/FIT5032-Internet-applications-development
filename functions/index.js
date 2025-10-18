@@ -5,6 +5,9 @@ const admin = require("firebase-admin");
 const sendgrid = require("@sendgrid/mail");
 const { createEvent } = require("ics");
 const { DateTime } = require("luxon");
+const { onRequest, onCall } = require("firebase-functions/v2/https");
+const fetch = (...args) =>
+  import("node-fetch").then(({ default: f }) => f(...args));
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -13,6 +16,7 @@ const db = admin.firestore();
 const SG_KEY = defineSecret("SENDGRID_API_KEY");
 const SG_FROM = defineSecret("SENDGRID_FROM");
 const SG_REPLY = defineSecret("SENDGRID_REPLY_TO");
+const NOMINATIM_EMAIL = defineSecret("NOMINATIM_EMAIL");
 
 function setSGApiKey() {
   const key = SG_KEY.value();
@@ -105,7 +109,6 @@ exports.onWorkshopAttendeeAdded = onDocumentWritten(
       after.location ||
       (mode === "Online" ? "Online (see app for link)" : "TBA");
 
-    // Prefer ISO; fallback to parsing `date`
     let startISO = after.startAtISO || null;
     if (!startISO && after.date) {
       const d = new Date(after.date);
@@ -202,7 +205,6 @@ exports.onWorkshopAttendeeAdded = onDocumentWritten(
   }
 );
 
-// === Keep participantsCount in sync when attendees array changes on the workshop doc ===
 exports.onWorkshopParticipantsSync = onDocumentWritten(
   {
     region: "australia-southeast1",
@@ -222,7 +224,6 @@ exports.onWorkshopParticipantsSync = onDocumentWritten(
   }
 );
 
-// === Recompute rating aggregates when any rating doc is written ===
 exports.onWorkshopRatingWrite = onDocumentWritten(
   {
     region: "australia-southeast1",
@@ -254,7 +255,7 @@ exports.onWorkshopRatingWrite = onDocumentWritten(
   }
 );
 
-// === Maintain lowercased fields for efficient search ===
+// lowercased fields for efficient search
 exports.onWorkshopCanonicalize = onDocumentWritten(
   {
     region: "australia-southeast1",
@@ -289,8 +290,6 @@ exports.onWorkshopCanonicalize = onDocumentWritten(
   }
 );
 
-const { onCall } = require("firebase-functions/v2/https");
-
 // Server-side list with sort/search/pagination
 exports.listWorkshops = onCall(
   { region: "australia-southeast1" },
@@ -303,19 +302,20 @@ exports.listWorkshops = onCall(
       const filters = payload.filters || {};
       const pageCursor = payload.pageCursor || null;
 
-      let q = admin.firestore().collection("workshops");
+      const db = admin.firestore();
+      let q = db.collection("workshops");
 
-      // prefix filter helper
+      // Prefix filter helper
       const strPrefix = (field, value) => {
         const v = String(value || "")
           .trim()
           .toLowerCase();
         if (!v) return false;
         q = q.where(field, ">=", v).where(field, "<=", v + "\uf8ff");
-        return true; // indicates we applied a range on this field
+        return true;
       };
 
-      // apply filters
+      // Apply filters
       const hasTitleRange = filters.title
         ? strPrefix("titleLower", filters.title)
         : false;
@@ -323,6 +323,7 @@ exports.listWorkshops = onCall(
         !hasTitleRange && filters.hostName
           ? strPrefix("hostNameLower", filters.hostName)
           : false;
+
       if (filters.mode)
         q = q.where("modeLower", "==", String(filters.mode).toLowerCase());
       if (filters.tag)
@@ -332,33 +333,28 @@ exports.listWorkshops = onCall(
           String(filters.tag).toLowerCase()
         );
 
-      // Firestore requirement: if there's a range filter, first orderBy MUST be that field
+      // Firestore rule: if a range is used, first orderBy must be on that field
       let effectiveSortBy = uiSortBy;
       if (hasTitleRange) effectiveSortBy = "titleLower";
       else if (hasHostRange) effectiveSortBy = "hostNameLower";
 
-      // orderBy
-      q = q
-        .orderBy(effectiveSortBy, sortDir === "desc" ? "desc" : "asc")
-        .orderBy(admin.firestore.FieldPath.documentId());
+      // Single orderBy only
+      q = q.orderBy(effectiveSortBy, sortDir === "desc" ? "desc" : "asc");
 
-      // cursor
+      // Cursor
       if (pageCursor) {
         try {
           const decoded = JSON.parse(
             Buffer.from(String(pageCursor), "base64").toString("utf8")
           );
-          q = q.startAfter(decoded.sortValue, decoded.id);
-        } catch (_) {
-          /* ignore bad cursor */
-        }
+          q = q.startAfter(decoded);
+        } catch (_) {}
       }
 
-      // fetch
       const snap = await q.limit(pageSize).get();
       const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-      // Optional global contains (post-filter in memory)
+      // global contains
       const global = String(filters.global || "").toLowerCase();
       const items = global
         ? docs.filter((r) => {
@@ -375,15 +371,16 @@ exports.listWorkshops = onCall(
           })
         : docs;
 
-      // next cursor
       let nextCursor = null;
       const last = snap.docs[snap.docs.length - 1];
       if (last) {
-        const sortValue = last.get(effectiveSortBy);
-        nextCursor = Buffer.from(
-          JSON.stringify({ sortValue, id: last.id }),
-          "utf8"
-        ).toString("base64");
+        let sortValue = last.get(effectiveSortBy);
+        if (sortValue === undefined || sortValue === null) {
+          sortValue = typeof sortValue === "number" ? 0 : "";
+        }
+        nextCursor = Buffer.from(JSON.stringify(sortValue), "utf8").toString(
+          "base64"
+        );
       }
 
       return { items, nextCursor };
@@ -391,7 +388,105 @@ exports.listWorkshops = onCall(
       logger.error("listWorkshops failed", {
         error: err?.message || String(err),
       });
-      throw err;
+      throw new Error(err?.message || "INTERNAL");
+    }
+  }
+);
+
+// CORS-safe Geocoding proxy
+exports.geocode = onRequest(
+  {
+    region: "australia-southeast1",
+    secrets: [NOMINATIM_EMAIL],
+    cors: false,
+    timeoutSeconds: 10,
+  },
+  async (req, res) => {
+    const ALLOWED_ORIGINS = new Set([
+      "http://localhost:5173",
+      "https://<your-production-domain>",
+    ]);
+
+    const origin = req.headers.origin || "";
+    const allowOrigin = ALLOWED_ORIGINS.has(origin)
+      ? origin
+      : "http://localhost:5173";
+
+    // Preflight
+    if (req.method === "OPTIONS") {
+      res.set({
+        "Access-Control-Allow-Origin": allowOrigin,
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+        Vary: "Origin",
+      });
+      res.status(204).send("");
+      return;
+    }
+
+    // Only GET
+    if (req.method !== "GET") {
+      res.set({ "Access-Control-Allow-Origin": allowOrigin, Vary: "Origin" });
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+
+    try {
+      // Basic input hardening
+      const clamp = (q) =>
+        String(q || "")
+          .replace(/[^\w\s,\-.'()]/g, " ")
+          .trim()
+          .slice(0, 80);
+
+      const q = clamp(req.query.q);
+      if (!q) {
+        res.set({ "Access-Control-Allow-Origin": allowOrigin, Vary: "Origin" });
+        res.status(200).json([]);
+        return;
+      }
+
+      const email = NOMINATIM_EMAIL.value() || "";
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("q", q);
+      url.searchParams.set("format", "jsonv2");
+      url.searchParams.set("addressdetails", "1");
+      url.searchParams.set("limit", "7");
+      if (email) url.searchParams.set("email", email);
+
+      const r = await fetch(url.toString(), {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": `YouthWellbeingApp/1.0 ${email}`.trim(),
+        },
+        // simple timeout guard
+        signal: AbortSignal.timeout(8000),
+      });
+
+      let out = [];
+      if (r.ok) {
+        const data = await r.json();
+        out = Array.isArray(data)
+          ? data.map((d) => ({
+              id: d.place_id,
+              name: String(d.display_name || "").slice(0, 140),
+              lat: Number(d.lat),
+              lon: Number(d.lon),
+            }))
+          : [];
+      }
+
+      res.set({
+        "Access-Control-Allow-Origin": allowOrigin,
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+        "Cache-Control": "private, max-age=60",
+        Vary: "Origin",
+      });
+      res.status(200).json(out);
+    } catch (err) {
+      res.set({ "Access-Control-Allow-Origin": allowOrigin, Vary: "Origin" });
+      res.status(200).json([]);
     }
   }
 );
