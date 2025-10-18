@@ -131,4 +131,10 @@ router.beforeEach(async (to) => {
   }
 });
 
+router.afterEach(() => {
+  requestAnimationFrame(() => {
+    document.getElementById("main")?.focus();
+  });
+});
+
 export default router;

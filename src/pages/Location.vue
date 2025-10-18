@@ -1,5 +1,5 @@
 <template>
-  <div class="container-fluid py-3">
+  <div class="container-fluid page-container">
     <div class="row g-3">
       <!-- Controls -->
       <div class="col-12 col-lg-4">
@@ -430,7 +430,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Keep suggestion list above map on small screens */
+.page-container {
+  padding-top: 100px;
+}
 .list-group {
   z-index: 1000;
   position: relative;
