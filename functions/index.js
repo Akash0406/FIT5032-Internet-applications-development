@@ -1,4 +1,3 @@
-// ---- Cloud Functions (v2) in JavaScript ----
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
@@ -199,6 +198,200 @@ exports.onWorkshopAttendeeAdded = onDocumentWritten(
 
     if (Object.keys(update).length) {
       await db.doc(`workshops/${event.params.workshopId}`).update(update);
+    }
+  }
+);
+
+// === Keep participantsCount in sync when attendees array changes on the workshop doc ===
+exports.onWorkshopParticipantsSync = onDocumentWritten(
+  {
+    region: "australia-southeast1",
+    document: "workshops/{workshopId}",
+    retry: true,
+  },
+  async (event) => {
+    const after = event.data?.after?.data();
+    if (!after) return;
+
+    if (Array.isArray(after.attendees)) {
+      const participantsCount = after.attendees.length;
+      await db
+        .doc(`workshops/${event.params.workshopId}`)
+        .update({ participantsCount });
+    }
+  }
+);
+
+// === Recompute rating aggregates when any rating doc is written ===
+exports.onWorkshopRatingWrite = onDocumentWritten(
+  {
+    region: "australia-southeast1",
+    document: "workshops/{workshopId}/ratings/{ratingId}",
+    retry: true,
+  },
+  async (event) => {
+    const { workshopId } = event.params;
+    const ratingsRef = db
+      .collection("workshops")
+      .doc(workshopId)
+      .collection("ratings");
+    const qs = await ratingsRef.get();
+
+    let ratingSum = 0;
+    let ratingCount = 0;
+    qs.forEach((d) => {
+      const v = Number(d.get("value") ?? 0);
+      if (!Number.isNaN(v)) {
+        ratingSum += v;
+        ratingCount += 1;
+      }
+    });
+
+    const ratingAvg = ratingCount > 0 ? ratingSum / ratingCount : 0;
+    await db
+      .doc(`workshops/${workshopId}`)
+      .update({ ratingSum, ratingCount, ratingAvg });
+  }
+);
+
+// === Maintain lowercased fields for efficient search ===
+exports.onWorkshopCanonicalize = onDocumentWritten(
+  {
+    region: "australia-southeast1",
+    document: "workshops/{workshopId}",
+    retry: true,
+  },
+  async (event) => {
+    const after = event.data?.after?.data();
+    if (!after) return;
+
+    const patch = {};
+    const tl = (after.title || "").toString().trim().toLowerCase();
+    const hl = (after.hostName || "").toString().trim().toLowerCase();
+    const ml = (after.mode || "").toString().trim().toLowerCase();
+    const tags = Array.isArray(after.tags) ? after.tags : [];
+    const tgl = tags.map((t) => String(t).toLowerCase());
+
+    if (after.titleLower !== tl) patch.titleLower = tl;
+    if (after.hostNameLower !== hl) patch.hostNameLower = hl;
+    if (after.modeLower !== ml) patch.modeLower = ml;
+
+    const sameTags =
+      Array.isArray(after.tagsLower) &&
+      after.tagsLower.length === tgl.length &&
+      after.tagsLower.every((x, i) => x === tgl[i]);
+
+    if (!sameTags) patch.tagsLower = tgl;
+
+    if (Object.keys(patch).length) {
+      await db.doc(`workshops/${event.params.workshopId}`).update(patch);
+    }
+  }
+);
+
+const { onCall } = require("firebase-functions/v2/https");
+
+// Server-side list with sort/search/pagination
+exports.listWorkshops = onCall(
+  { region: "australia-southeast1" },
+  async (request) => {
+    try {
+      const payload = request.data || {};
+      const pageSize = Math.min(Number(payload.pageSize ?? 10), 50);
+      const uiSortBy = String(payload.sortBy ?? "date");
+      const sortDir = String(payload.sortDir ?? "asc");
+      const filters = payload.filters || {};
+      const pageCursor = payload.pageCursor || null;
+
+      let q = admin.firestore().collection("workshops");
+
+      // prefix filter helper
+      const strPrefix = (field, value) => {
+        const v = String(value || "")
+          .trim()
+          .toLowerCase();
+        if (!v) return false;
+        q = q.where(field, ">=", v).where(field, "<=", v + "\uf8ff");
+        return true; // indicates we applied a range on this field
+      };
+
+      // apply filters
+      const hasTitleRange = filters.title
+        ? strPrefix("titleLower", filters.title)
+        : false;
+      const hasHostRange =
+        !hasTitleRange && filters.hostName
+          ? strPrefix("hostNameLower", filters.hostName)
+          : false;
+      if (filters.mode)
+        q = q.where("modeLower", "==", String(filters.mode).toLowerCase());
+      if (filters.tag)
+        q = q.where(
+          "tagsLower",
+          "array-contains",
+          String(filters.tag).toLowerCase()
+        );
+
+      // Firestore requirement: if there's a range filter, first orderBy MUST be that field
+      let effectiveSortBy = uiSortBy;
+      if (hasTitleRange) effectiveSortBy = "titleLower";
+      else if (hasHostRange) effectiveSortBy = "hostNameLower";
+
+      // orderBy
+      q = q
+        .orderBy(effectiveSortBy, sortDir === "desc" ? "desc" : "asc")
+        .orderBy(admin.firestore.FieldPath.documentId());
+
+      // cursor
+      if (pageCursor) {
+        try {
+          const decoded = JSON.parse(
+            Buffer.from(String(pageCursor), "base64").toString("utf8")
+          );
+          q = q.startAfter(decoded.sortValue, decoded.id);
+        } catch (_) {
+          /* ignore bad cursor */
+        }
+      }
+
+      // fetch
+      const snap = await q.limit(pageSize).get();
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      // Optional global contains (post-filter in memory)
+      const global = String(filters.global || "").toLowerCase();
+      const items = global
+        ? docs.filter((r) => {
+            const hay = [
+              r.title || "",
+              r.hostName || "",
+              r.mode || "",
+              r.summary || "",
+              ...(Array.isArray(r.tags) ? r.tags : []),
+            ]
+              .join(" ")
+              .toLowerCase();
+            return hay.includes(global);
+          })
+        : docs;
+
+      // next cursor
+      let nextCursor = null;
+      const last = snap.docs[snap.docs.length - 1];
+      if (last) {
+        const sortValue = last.get(effectiveSortBy);
+        nextCursor = Buffer.from(
+          JSON.stringify({ sortValue, id: last.id }),
+          "utf8"
+        ).toString("base64");
+      }
+
+      return { items, nextCursor };
+    } catch (err) {
+      logger.error("listWorkshops failed", {
+        error: err?.message || String(err),
+      });
+      throw err;
     }
   }
 );

@@ -1,4 +1,4 @@
-import { db } from "@/firebase";
+import app, { db } from "@/firebase";
 import {
   collection,
   addDoc,
@@ -14,6 +14,7 @@ import {
   runTransaction,
   deleteDoc,
 } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "firebase/functions";
 
 // creates a workshop by host
 export async function createWorkshop(payload) {
@@ -106,4 +107,18 @@ export async function setWorkshopRating(workshopId, uid, rating, comment = "") {
       { merge: true }
     );
   });
+}
+
+export async function fetchWorkshopsPage({
+  pageSize = 10,
+  pageCursor = null,
+  sortBy = "date",
+  sortDir = "asc",
+  filters = { title: "", hostName: "", mode: "", tag: "", global: "" },
+}) {
+  const functions = getFunctions(app, "australia-southeast1");
+  const fn = httpsCallable(functions, "listWorkshops");
+  const res = await fn({ pageSize, pageCursor, sortBy, sortDir, filters });
+  console.log(res);
+  return res.data; // { items, nextCursor }
 }
