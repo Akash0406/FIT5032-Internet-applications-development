@@ -1,6 +1,7 @@
 <template>
   <HomeIntro />
   <UpcomingWorkshops />
+  <MockCsvShowcase />
   <Services />
   <Location />
 </template>
@@ -14,6 +15,7 @@ import HomeIntro from "@/pages/sections/Homeintro.vue";
 import Services from "@/pages/sections/Services.vue";
 import UpcomingWorkshops from "@/pages/sections/UpcomingWorkshops.vue";
 import Location from "@/pages/sections/Location.vue";
+import MockCsvShowcase from "@/pages/sections/MockCsvShowcase.vue";
 
 const user = ref(null);
 
