@@ -404,7 +404,7 @@ exports.geocode = onRequest(
   async (req, res) => {
     const ALLOWED_ORIGINS = new Set([
       "http://localhost:5173",
-      "https://<your-production-domain>",
+      "https://youth-wellbeing-48d40.web.app/location",
     ]);
 
     const origin = req.headers.origin || "";
