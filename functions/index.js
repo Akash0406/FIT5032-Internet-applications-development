@@ -6,6 +6,8 @@ const sendgrid = require("@sendgrid/mail");
 const { createEvent } = require("ics");
 const { DateTime } = require("luxon");
 const { onRequest, onCall } = require("firebase-functions/v2/https");
+const { GoogleGenerativeAI } = require("@google/generative-ai");
+
 const fetch = (...args) =>
   import("node-fetch").then(({ default: f }) => f(...args));
 
@@ -17,6 +19,26 @@ const SG_KEY = defineSecret("SENDGRID_API_KEY");
 const SG_FROM = defineSecret("SENDGRID_FROM");
 const SG_REPLY = defineSecret("SENDGRID_REPLY_TO");
 const NOMINATIM_EMAIL = defineSecret("NOMINATIM_EMAIL");
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+
+const ALLOWED_TOPICS = [
+  "mental health",
+  "wellbeing",
+  "anxiety",
+  "depression",
+  "stress",
+  "mindfulness",
+  "counsellor",
+  "therapy",
+  "workshop",
+  "youth",
+  "support",
+  "coping",
+  "self-care",
+  "sleep",
+  "study stress",
+  "this project",
+];
 
 function setSGApiKey() {
   const key = SG_KEY.value();
@@ -135,7 +157,6 @@ exports.onWorkshopAttendeeAdded = onDocumentWritten(
         const user = userSnap.data() || {};
         const email = user.email;
         const name = user.name || user.displayName || "there";
-        console.log(user, email, name);
         if (!email) {
           logger.warn("User missing email", { uid });
           continue;
@@ -694,6 +715,71 @@ exports.ratingsTrend = onRequest(
       return res
         .status(500)
         .json({ ok: false, error: e?.message || "INTERNAL" });
+    }
+  }
+);
+
+function isRelevant(prompt = "") {
+  const p = prompt.toLowerCase();
+  return (
+    ALLOWED_TOPICS.some((t) => p.includes(t)) ||
+    /workshop|dashboard|app|youth|counsell(or|ing)/i.test(p)
+  );
+}
+
+exports.genaiChat = onCall(
+  {
+    region: "australia-southeast1",
+    secrets: [GEMINI_API_KEY],
+    timeoutSeconds: 30,
+  },
+  async (req) => {
+    const { text, history = [] } = req.data || {};
+    const auth = req.auth;
+    if (!auth) return { error: "unauthenticated" };
+    if (!text || typeof text !== "string" || text.trim().length < 2)
+      return { error: "empty_prompt" };
+    if (!isRelevant(text)) {
+      return {
+        refused: true,
+        text: "I’m here just for youth wellbeing and this app’s features. Try a question about stress, anxiety, workshops, or using the site.",
+      };
+    }
+
+    const systemInstruction = `
+You are “Y-Wellbeing Assistant”, a friendly, non-clinical guide for a youth mental health app.
+Scope: self-help tips, motivation, app guidance (workshops, profiles, safety resources).
+Do NOT give clinical diagnoses or crisis advice. If user indicates risk, show crisis guidance.
+Politely refuse topics outside youth wellbeing or this app.
+Keep answers concise (≤200 words), actionable, and safe.
+`;
+
+    const turns = (history || [])
+      .slice(-6)
+      .map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+    const contents = [
+      { role: "user", parts: [{ text: `SYSTEM:\n${systemInstruction}` }] },
+      ...turns,
+      { role: "user", parts: [{ text }] },
+    ];
+
+    const genAI = new GoogleGenerativeAI(GEMINI_API_KEY.value());
+    const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+
+    try {
+      const result = await model.generateContent({ contents });
+      const textOut =
+        result.response?.text?.() ||
+        result.response?.candidates?.[0]?.content?.parts?.[0]?.text ||
+        "";
+      return {
+        text: textOut.trim() || "Sorry, I couldn't generate a response.",
+      };
+    } catch (err) {
+      return {
+        error: "model_error",
+        text: "I couldn't answer that safely. Try a simpler wellbeing question.",
+      };
     }
   }
 );

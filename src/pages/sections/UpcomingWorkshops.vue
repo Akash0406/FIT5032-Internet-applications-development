@@ -477,7 +477,6 @@ async function loadTablePage({ reset = false } = {}) {
     }
     tblError.value = "";
   } catch (e) {
-    console.log(e);
     tblError.value = "Failed to load table.";
   } finally {
     tblLoading.value = false;

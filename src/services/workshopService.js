@@ -120,6 +120,5 @@ export async function fetchWorkshopsPage({
   const functions = getFunctions(app, "australia-southeast1");
   const fn = httpsCallable(functions, "listWorkshops");
   const res = await fn({ pageSize, pageCursor, sortBy, sortDir, filters });
-  console.log(res);
-  return res.data; // { items, nextCursor }
+  return res.data;
 }

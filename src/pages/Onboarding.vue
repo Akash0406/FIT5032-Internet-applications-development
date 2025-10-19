@@ -29,6 +29,8 @@
                   <option value="13-15">13–15</option>
                   <option value="16-18">16–18</option>
                   <option value="19-24">19–24</option>
+                  <option value="19-24">25–40</option>
+                  <option value="19-24">41–99</option>
                 </select>
                 <div v-if="errors.ageGroup" class="text-danger small mt-1">
                   {{ errors.ageGroup }}

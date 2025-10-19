@@ -1,6 +1,7 @@
 <script setup>
 import Navbar from "@/components/Navbar.vue";
 import AppFooter from "@/components/AppFooter.vue";
+import GenAIChat from "./components/GenAIChat.vue";
 </script>
 
 <template>
@@ -17,6 +18,7 @@ import AppFooter from "@/components/AppFooter.vue";
   <footer role="contentinfo">
     <AppFooter />
   </footer>
+  <GenAIChat />
 </template>
 
 <style>
