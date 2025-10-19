@@ -11,6 +11,7 @@ import { getCurrentUser, onUserStateChange } from "@/services/authService";
 import { db } from "@/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import Location from "@/pages/Location.vue";
+import ApiDocs from "@/pages/ApiDocs.vue";
 
 let cachedUser = getCurrentUser() || null;
 let authReady = false;
@@ -87,6 +88,7 @@ const routes = [
     component: Workshops,
     meta: { requiresAuth: true, allowIncompleteProfile: true },
   },
+  { path: "/api-docs", name: "api-docs", component: ApiDocs },
 ];
 
 const router = createRouter({

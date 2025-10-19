@@ -490,3 +490,205 @@ exports.geocode = onRequest(
     }
   }
 );
+
+// Metrics API helpers
+const ALLOWED_ORIGINS_METRICS = new Set([
+  "http://localhost:5173",
+  "https://youth-wellbeing-48d40.web.app",
+]);
+
+function corsAllow(req, res) {
+  const origin = req.headers.origin || "";
+  const allowOrigin = ALLOWED_ORIGINS_METRICS.has(origin)
+    ? origin
+    : "http://localhost:5173";
+
+  if (req.method === "OPTIONS") {
+    res.set({
+      "Access-Control-Allow-Origin": allowOrigin,
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+      Vary: "Origin",
+    });
+    res.status(204).send("");
+    return false;
+  }
+
+  res.set({
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Cache-Control": "public, max-age=60",
+    Vary: "Origin",
+  });
+  return true;
+}
+
+function clampInt(v, { min = 1, max = 365, def = 30 } = {}) {
+  const n = parseInt(v, 10);
+  if (Number.isNaN(n)) return def;
+  return Math.max(min, Math.min(max, n));
+}
+
+// Robust date getter from your workshop docs
+function getWorkshopDateISO(w) {
+  // prefer explicit ISO
+  if (w?.startAtISO && !Number.isNaN(Date.parse(w.startAtISO)))
+    return new Date(w.startAtISO).toISOString();
+  // or generic 'date'
+  if (w?.date && !Number.isNaN(Date.parse(w.date)))
+    return new Date(w.date).toISOString();
+  return null;
+}
+
+// Truncate to YYYY-MM-DD
+function dayKey(iso) {
+  try {
+    return new Date(iso).toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
+exports.attendanceTrend = onRequest(
+  { region: "australia-southeast1", cors: false, timeoutSeconds: 30 },
+  async (req, res) => {
+    if (!corsAllow(req, res)) return;
+    if (req.method !== "GET")
+      return res.status(405).json({ ok: false, error: "Method Not Allowed" });
+
+    try {
+      const days = clampInt(req.query.days, { min: 1, max: 365, def: 30 });
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      const snap = await db.collection("workshops").get();
+      const map = new Map();
+
+      for (const d of snap.docs) {
+        const w = d.data();
+        const iso = getWorkshopDateISO(w);
+        if (!iso) continue;
+        const dt = new Date(iso);
+        if (dt < since) continue;
+
+        const key = dayKey(iso);
+        const count = Array.isArray(w?.attendees)
+          ? w.attendees.length
+          : w?.participantsCount || 0;
+        map.set(key, (map.get(key) || 0) + count);
+      }
+
+      const series = Array.from(map.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, value]) => ({ date, value }));
+
+      return res
+        .status(200)
+        .json({ ok: true, data: { series, windowDays: days } });
+    } catch (e) {
+      return res
+        .status(500)
+        .json({ ok: false, error: e?.message || "INTERNAL" });
+    }
+  }
+);
+
+exports.tagPopularity = onRequest(
+  { region: "australia-southeast1", cors: false, timeoutSeconds: 30 },
+  async (req, res) => {
+    if (!corsAllow(req, res)) return;
+    if (req.method !== "GET")
+      return res.status(405).json({ ok: false, error: "Method Not Allowed" });
+
+    try {
+      const snap = await db.collection("workshops").get();
+      const counts = new Map();
+
+      for (const d of snap.docs) {
+        const tags = Array.isArray(d.get("tags")) ? d.get("tags") : [];
+        for (const t of tags) {
+          const key = String(t || "")
+            .trim()
+            .toLowerCase();
+          if (!key) continue;
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      }
+
+      const items = Array.from(counts.entries())
+        .map(([tag, count]) => ({ tag, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 12);
+
+      return res.status(200).json({ ok: true, data: { items } });
+    } catch (e) {
+      return res
+        .status(500)
+        .json({ ok: false, error: e?.message || "INTERNAL" });
+    }
+  }
+);
+
+// Ratings trend: daily average + 7d rolling mean (last N days)
+exports.ratingsTrend = onRequest(
+  { region: "australia-southeast1", cors: false, timeoutSeconds: 30 },
+  async (req, res) => {
+    if (!corsAllow(req, res)) return;
+    if (req.method !== "GET")
+      return res.status(405).json({ ok: false, error: "Method Not Allowed" });
+
+    try {
+      const days = clampInt(req.query.days, { min: 1, max: 365, def: 90 });
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      const workshops = await db.collection("workshops").get();
+      const dayMap = new Map(); // date -> {sum, count}
+
+      for (const wDoc of workshops.docs) {
+        const ratingsCol = db
+          .collection("workshops")
+          .doc(wDoc.id)
+          .collection("ratings");
+        const rSnap = await ratingsCol.get();
+        rSnap.forEach((r) => {
+          const rv = r.data() || {};
+          const val = Number(rv.value); // your rating field is 'value'
+          const ts = rv.updatedAt?.toDate
+            ? rv.updatedAt.toDate()
+            : rv.updatedAt
+            ? new Date(rv.updatedAt)
+            : null;
+          if (!val || !ts || Number.isNaN(ts.getTime()) || ts < since) return;
+          const key = ts.toISOString().slice(0, 10);
+          const prev = dayMap.get(key) || { sum: 0, count: 0 };
+          prev.sum += val;
+          prev.count += 1;
+          dayMap.set(key, prev);
+        });
+      }
+
+      const base = Array.from(dayMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, obj]) => ({ date, avg: obj.sum / obj.count }));
+
+      // 7-day rolling mean
+      const k = 7;
+      const series = base.map((row, i) => {
+        const j0 = Math.max(0, i - k + 1);
+        const slice = base.slice(j0, i + 1);
+        const roll7 = slice.reduce((s, r) => s + r.avg, 0) / slice.length;
+        return { date: row.date, avg: row.avg, roll7 };
+      });
+
+      return res
+        .status(200)
+        .json({ ok: true, data: { series, windowDays: days } });
+    } catch (e) {
+      return res
+        .status(500)
+        .json({ ok: false, error: e?.message || "INTERNAL" });
+    }
+  }
+);
