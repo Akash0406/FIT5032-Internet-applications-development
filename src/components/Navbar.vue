@@ -41,29 +41,10 @@
                 >Workshops</RouterLink
               >
             </li>
-
-            <!-- Events with Workshops -->
-            <li class="nav-item dropdown">
-              <a
-                class="nav-link dropdown-toggle text-white"
-                href="#"
-                role="button"
-                data-bs-toggle="dropdown"
+            <li>
+              <RouterLink class="nav-link text-white" to="/appointments"
+                >Appointment</RouterLink
               >
-                Events
-              </a>
-              <ul class="dropdown-menu">
-                <li>
-                  <RouterLink class="dropdown-item" to="/events"
-                    >All Events</RouterLink
-                  >
-                </li>
-                <li>
-                  <RouterLink class="dropdown-item" to="/workshops"
-                    >Workshops</RouterLink
-                  >
-                </li>
-              </ul>
             </li>
 
             <!-- Location hidden if not logged in -->

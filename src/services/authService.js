@@ -51,7 +51,6 @@ export function onUserStateChange(cb) {
 
 // returns current user
 export function getCurrentUser() {
-  console.log("In Auth", auth.currentUser);
   return auth.currentUser;
 }
 

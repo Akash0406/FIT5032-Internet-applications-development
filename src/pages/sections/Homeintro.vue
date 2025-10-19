@@ -117,7 +117,6 @@ import { getCurrentUser } from "@/services/authService";
 const user = ref(null);
 onMounted(() => {
   user.value = getCurrentUser();
-  console.log(user);
 });
 </script>
 

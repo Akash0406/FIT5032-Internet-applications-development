@@ -12,6 +12,7 @@ import { db } from "@/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import Location from "@/pages/Location.vue";
 import ApiDocs from "@/pages/ApiDocs.vue";
+import Appointment from "@/pages/Appointment.vue";
 
 let cachedUser = getCurrentUser() || null;
 let authReady = false;
@@ -89,6 +90,12 @@ const routes = [
     meta: { requiresAuth: true, allowIncompleteProfile: true },
   },
   { path: "/api-docs", name: "api-docs", component: ApiDocs },
+  {
+    path: "/appointments",
+    name: "appointments",
+    component: Appointment,
+    meta: { requiresAuth: true },
+  },
 ];
 
 const router = createRouter({
