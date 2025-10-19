@@ -76,7 +76,6 @@ export async function fetchTags(useMock = false) {
     } catch (_) {}
   }
   const rows = await readMockCSV();
-  // derive "tags" from review keywords for mock (very rough)
   const tally = new Map();
   const pick = [
     "stress",
@@ -87,7 +86,7 @@ export async function fetchTags(useMock = false) {
     "depression",
   ];
   for (const r of rows) {
-    const text = String(r.review || "").toLowerCase();
+    const text = String(r.tag || "").toLowerCase();
     for (const t of pick) {
       if (text.includes(t)) tally.set(t, (tally.get(t) || 0) + 1);
     }

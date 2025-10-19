@@ -240,9 +240,14 @@ exports.onWorkshopRatingWrite = onDocumentWritten(
 
     let ratingSum = 0;
     let ratingCount = 0;
-    qs.forEach((d) => {
-      const v = Number(d.get("value") ?? 0);
-      if (!Number.isNaN(v)) {
+
+    qs.forEach((snap) => {
+      const data = snap.data() || {};
+      // accept either "rating" or "value"
+      const raw = data.rating ?? data.value;
+      const v = Number(raw);
+      // only count valid 1..5 values
+      if (Number.isFinite(v) && v >= 1 && v <= 5) {
         ratingSum += v;
         ratingCount += 1;
       }

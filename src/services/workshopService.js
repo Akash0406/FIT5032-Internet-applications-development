@@ -93,17 +93,18 @@ export async function setWorkshopRating(workshopId, uid, rating, comment = "") {
     if (!wSnap.exists()) throw new Error("Workshop not found");
     const w = wSnap.data();
 
-    const prev = rSnap.exists() ? rSnap.data().rating || 0 : null;
+    const prev = rSnap.exists()
+      ? rSnap.data().rating ?? rSnap.data().value ?? 0
+      : null;
     const oldSum = Number(w.ratingSum || 0);
     const oldCnt = Number(w.ratingCount || 0);
-
     const newSum = prev == null ? oldSum + rating : oldSum - prev + rating;
     const newCnt = prev == null ? oldCnt + 1 : oldCnt;
 
     tx.update(wRef, { ratingSum: newSum, ratingCount: newCnt });
     tx.set(
       rRef,
-      { uid, rating, comment, updatedAt: serverTimestamp() },
+      { uid, rating, value: rating, comment, updatedAt: serverTimestamp() },
       { merge: true }
     );
   });
