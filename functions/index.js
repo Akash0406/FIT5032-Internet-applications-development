@@ -6,6 +6,7 @@ const sendgrid = require("@sendgrid/mail");
 const { createEvent } = require("ics");
 const { DateTime } = require("luxon");
 const { onRequest, onCall } = require("firebase-functions/v2/https");
+
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const fetch = (...args) =>
@@ -781,5 +782,123 @@ Keep answers concise (≤200 words), actionable, and safe.
         text: "I couldn't answer that safely. Try a simpler wellbeing question.",
       };
     }
+  }
+);
+
+async function getUserRole(uid) {
+  const snap = await db.collection("users").doc(uid).get();
+  return snap.exists ? snap.data().role || "" : "";
+}
+
+// List counsellors for dropdowns
+exports.listCounsellors = onCall(
+  { region: "australia-southeast1", timeoutSeconds: 30 },
+  async (req) => {
+    if (!req.auth) throw new Error("unauthenticated");
+    const q = await db
+      .collection("users")
+      .where("role", "==", "counsellor")
+      .get();
+    return q.docs.map((d) => {
+      const x = d.data() || {};
+      return { uid: d.id, name: x.name || "", email: x.email || "" };
+    });
+  }
+);
+
+// Youth (or counsellor/admin) view of a user's appointments
+exports.listAppointmentsForUser = onCall(
+  { region: "australia-southeast1", timeoutSeconds: 30 },
+  async (req) => {
+    if (!req.auth) throw new Error("unauthenticated");
+    const uid = req.data && req.data.uid;
+    if (!uid) throw new Error("invalid_request");
+
+    let allowed = req.auth.uid === uid;
+    if (!allowed) {
+      const role = await getUserRole(req.auth.uid);
+      allowed = role === "counsellor" || role === "admin";
+    }
+    if (!allowed) throw new Error("permission_denied");
+
+    const [s1, s2] = await Promise.all([
+      db.collection("appointments").where("createdByUid", "==", uid).get(),
+      db.collection("appointments").where("attendeeUid", "==", uid).get(),
+    ]);
+
+    const rows = [...s1.docs, ...s2.docs].map((d) => ({
+      id: d.id,
+      ...d.data(),
+    }));
+    rows.sort((a, b) => (a.startTS || 0) - (b.startTS || 0));
+    return rows.map((a) => ({
+      id: a.id,
+      title: a.title || "Appointment",
+      startTS: a.startTS || 0,
+      endTS: a.endTS || 0,
+      startISO: a.startISO || null,
+      endISO: a.endISO || null,
+      status: a.status || "pending",
+      counsellorUid: a.counsellorUid || "",
+      counsellorName: a.counsellorName || "",
+      attendeeUid: a.attendeeUid || "",
+      createdByUid: a.createdByUid || "",
+    }));
+  }
+);
+
+// Counsellor view of their schedule (and for counsellor calendar)
+exports.listAppointmentsByCounsellor = onCall(
+  { region: "australia-southeast1", timeoutSeconds: 30 },
+  async (req) => {
+    if (!req.auth) throw new Error("unauthenticated");
+    const counsellorUid = req.data && req.data.uid;
+    if (!counsellorUid) throw new Error("invalid_request");
+
+    const role = await getUserRole(req.auth.uid);
+    if (role !== "counsellor" && role !== "admin")
+      throw new Error("permission_denied");
+
+    const q = await db
+      .collection("appointments")
+      .where("counsellorUid", "==", counsellorUid)
+      .get();
+    const rows = q.docs.map((d) => ({ id: d.id, ...d.data() }));
+    rows.sort((a, b) => (a.startTS || 0) - (b.startTS || 0));
+    return rows.map((a) => ({
+      id: a.id,
+      title: a.title || "Appointment",
+      startTS: a.startTS || 0,
+      endTS: a.endTS || 0,
+      startISO: a.startISO || null,
+      endISO: a.endISO || null,
+      status: a.status || "pending",
+      attendeeUid: a.attendeeUid || "",
+      createdByUid: a.createdByUid || "",
+    }));
+  }
+);
+
+// Counsellor approves / rejects a booking
+exports.updateAppointmentStatus = onCall(
+  { region: "australia-southeast1", timeoutSeconds: 30 },
+  async (req) => {
+    if (!req.auth) throw new Error("unauthenticated");
+    const { id, status } = req.data || {};
+    if (!id || !["confirmed", "cancelled"].includes(status))
+      throw new Error("invalid_request");
+
+    const ref = db.collection("appointments").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw new Error("not_found");
+
+    const appt = snap.data();
+    if (appt.counsellorUid !== req.auth.uid) {
+      const role = await getUserRole(req.auth.uid);
+      if (role !== "admin") throw new Error("permission_denied");
+    }
+
+    await ref.update({ status });
+    return { success: true };
   }
 );

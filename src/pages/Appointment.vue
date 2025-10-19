@@ -1,27 +1,25 @@
 <script setup>
 import { ref, onMounted, computed } from "vue";
 import { getCurrentUser } from "@/services/authService";
-import {
-  createAppointment,
-  getAppointmentsForUser,
-  getAppointmentsByCounsellor,
-  listCounsellors,
-  cancelAppointment,
-} from "@/services/appointmentService";
-
+import { createAppointment } from "@/services/appointmentService";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import FullCalendar from "@fullcalendar/vue3";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
 
 const me = ref(getCurrentUser());
+const functions = getFunctions(undefined, "australia-southeast1");
+
 const loading = ref(false);
 const saving = ref(false);
 const error = ref("");
 const success = ref("");
 
 const counsellors = ref([]);
-const events = ref([]);
+const events = ref([]); // youth events
+const counsellorEvents = ref([]); // counsellor events
+const pending = ref([]); // counsellor pending list
 
 const form = ref({
   title: "",
@@ -32,13 +30,27 @@ const form = ref({
   notes: "",
 });
 
-const nowLocalISO = () => {
-  const d = new Date();
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0, 16);
-};
+function to24h(s) {
+  const v = String(s || "").trim();
+  const m = v.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return v;
+  let hh = parseInt(m[1], 10);
+  const mm = m[2];
+  const ap = m[3].toUpperCase();
+  if (ap === "PM" && hh !== 12) hh += 12;
+  if (ap === "AM" && hh === 12) hh = 0;
+  return `${String(hh).padStart(2, "0")}:${mm}`;
+}
 
-const minDateTime = ref(nowLocalISO());
+async function call(name, payload) {
+  const fn = httpsCallable(functions, name);
+  const res = await fn(payload || {});
+  return res.data;
+}
+
+const isCounsellor = computed(() =>
+  counsellors.value.some((c) => c.uid === me.value?.uid)
+);
 
 const validations = computed(() => {
   const errs = [];
@@ -48,24 +60,18 @@ const validations = computed(() => {
   const date = t(form.value.date);
   const st = t(form.value.startTime);
   const et = t(form.value.endTime);
-
   if (title.length < 3) errs.push("Title must be at least 3 characters.");
   if (!cUid) errs.push("Select a counsellor.");
   if (!date) errs.push("Select a date.");
   if (!st || !et) errs.push("Select start and end time.");
   if (date && st && et) {
-    const start = new Date(`${date}T${st}`);
-    const end = new Date(`${date}T${et}`);
+    const start = new Date(`${date}T${to24h(st)}`);
+    const end = new Date(`${date}T${to24h(et)}`);
     if (isNaN(start) || isNaN(end)) errs.push("Invalid start/end time.");
     if (end <= start) errs.push("End must be after start.");
     const ms = end - start;
     if (ms < 30 * 60 * 1000) errs.push("Minimum duration is 30 minutes.");
     if (ms > 2 * 60 * 60 * 1000) errs.push("Maximum duration is 2 hours.");
-    const h1 = start.getHours();
-    const h2 = end.getHours();
-    if (h1 < 9 || h2 > 17 || (h2 === 17 && end.getMinutes() > 0)) {
-      errs.push("Office hours are 9:00–17:00.");
-    }
     if (start.getTime() < Date.now())
       errs.push("Start time must be in the future.");
   }
@@ -76,142 +82,89 @@ async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const [cList, myAppts] = await Promise.all([
-      listCounsellors(),
-      getAppointmentsForUser(me.value.uid),
-    ]);
-    counsellors.value = cList;
+    const uid = me.value?.uid || "";
+    const cList = await call("listCounsellors");
+    counsellors.value = Array.isArray(cList) ? cList : [];
 
-    events.value = myAppts.map((a) => ({
-      id: a.id,
-      title: a.title,
-      start: a.startISO,
-      end: a.endISO,
-      display: a.status === "cancelled" ? "background" : "auto",
-      className:
-        a.status === "cancelled"
-          ? "bg-secondary-subtle text-secondary"
-          : a.status === "confirmed"
-          ? "bg-success text-white"
-          : "bg-warning text-dark",
-      extendedProps: {
-        status: a.status,
-        counsellorUid: a.counsellorUid,
-        notes: a.notes || "",
-      },
-    }));
+    if (uid) {
+      const mine = await call("listAppointmentsForUser", { uid });
+      if (!isCounsellor.value) {
+        events.value = mine.map((a) => ({
+          id: a.id,
+          title: a.title,
+          start: a.startISO || new Date(a.startTS).toISOString(),
+          end: a.endISO || new Date(a.endTS).toISOString(),
+          className:
+            a.status === "cancelled"
+              ? "bg-secondary-subtle text-secondary"
+              : a.status === "confirmed"
+              ? "bg-success text-white"
+              : "bg-warning text-dark",
+        }));
+      }
+      if (isCounsellor.value) {
+        const list = await call("listAppointmentsByCounsellor", { uid });
+        counsellorEvents.value = list.map((a) => ({
+          id: a.id,
+          title: `${a.title} (${a.status})`,
+          start: a.startISO || new Date(a.startTS).toISOString(),
+          end: a.endISO || new Date(a.endTS).toISOString(),
+          className:
+            a.status === "cancelled"
+              ? "bg-secondary-subtle text-secondary"
+              : a.status === "confirmed"
+              ? "bg-success text-white"
+              : "bg-warning text-dark",
+        }));
+        pending.value = list.filter((x) => x.status === "pending");
+      }
+    }
   } catch (e) {
     error.value = "Failed to load appointments.";
+    console.error(e);
   } finally {
     loading.value = false;
   }
 }
 
-async function onCounsellorChange() {
-  if (!form.value.counsellorUid) return;
-  // Load counsellor's busy blocks for better visibility on calendar
+async function changeStatus(id, status) {
   try {
-    const busy = await getAppointmentsByCounsellor(form.value.counsellorUid);
-    const busyEvents = busy.map((a) => ({
-      id: `busy_${a.id}`,
-      title: "Busy",
-      start: a.startISO,
-      end: a.endISO,
-      display: "background",
-      className: "bg-danger-subtle",
-    }));
-    // keep user's own events + busy blocks (remove old busy first)
-    events.value = [
-      ...events.value.filter((e) => !String(e.id).startsWith("busy_")),
-      ...busyEvents,
-    ];
-  } catch (_) {}
-}
-
-function resetForm() {
-  form.value = {
-    title: "",
-    counsellorUid: "",
-    date: "",
-    startTime: "",
-    endTime: "",
-    notes: "",
-  };
-  success.value = "";
-  error.value = "";
+    await call("updateAppointmentStatus", { id, status });
+    await load();
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 async function submit() {
-  error.value = "";
-  success.value = "";
   const errs = validations.value;
-  if (errs.length) {
-    error.value = errs[0];
-    return;
-  }
+  if (errs.length) return (error.value = errs[0]);
   saving.value = true;
   try {
-    const startISO = `${form.value.date}T${form.value.startTime}`;
-    const endISO = `${form.value.date}T${form.value.endTime}`;
+    const startISO = `${form.value.date}T${to24h(form.value.startTime)}`;
+    const endISO = `${form.value.date}T${to24h(form.value.endTime)}`;
     const c = counsellors.value.find((x) => x.uid === form.value.counsellorUid);
 
-    const created = await createAppointment({
+    await createAppointment({
       title: form.value.title,
       notes: form.value.notes,
       start: startISO,
       end: endISO,
-      counsellorUid: form.value.counsellorUid,
-      counsellorName: c?.name || "",
+      counsellorUid: c.uid,
+      counsellorName: c.name || "",
       createdBy: me.value.displayName || me.value.email || "User",
       createdByUid: me.value.uid,
       attendeeUid: me.value.uid,
     });
 
-    success.value = "Appointment requested successfully.";
-    // reflect on calendar
-    events.value.push({
-      id: created.id,
-      title: created.title,
-      start: created.startISO,
-      end: created.endISO,
-      className: "bg-warning text-dark",
-      extendedProps: {
-        status: created.status,
-        counsellorUid: created.counsellorUid,
-      },
-    });
-    resetForm();
+    success.value = "Appointment requested!";
+    error.value = "";
+    await load();
   } catch (e) {
-    const map = {
-      auth_required: "Please sign in again.",
-      counsellor_required: "Select a counsellor.",
-      title_invalid: "Title must be at least 3 characters.",
-      start_invalid: "Invalid start time.",
-      end_invalid: "Invalid end time.",
-      range_invalid: "End must be after start.",
-      too_short: "Minimum duration is 30 minutes.",
-      too_long: "Maximum duration is 2 hours.",
-      past_not_allowed: "Start time must be in the future.",
-      outside_office_hours: "Office hours are 9:00–17:00.",
-      conflict: "That time conflicts with another booking for the counsellor.",
-    };
-    error.value = map[e?.message] || "Could not create appointment.";
+    console.error(e);
+    error.value = "Failed to book.";
   } finally {
     saving.value = false;
-  }
-}
-
-async function handleEventClick(arg) {
-  const id = arg.event.id;
-  const isBusy = String(id).startsWith("busy_");
-  if (isBusy) return;
-  // allow user to cancel their own created appointments
-  try {
-    await cancelAppointment(id);
-    arg.event.setProp("className", "bg-secondary-subtle text-secondary");
-    arg.event.setExtendedProp("status", "cancelled");
-  } catch (_) {
-    // ignore UI error
   }
 }
 
@@ -221,24 +174,12 @@ onMounted(load);
 <template>
   <div class="container">
     <div class="row g-4">
-      <div class="col-12 col-lg-7">
+      <div class="col-lg-7">
         <div class="card shadow-sm">
           <div class="card-body">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-              <h2 class="h5 mb-0">🗓️ Appointments</h2>
-              <button
-                class="btn btn-outline-secondary btn-sm"
-                :disabled="loading"
-                @click="load"
-              >
-                <span v-if="!loading">Refresh</span>
-                <span v-else>
-                  <span class="spinner-border spinner-border-sm me-1"></span>
-                  Loading…
-                </span>
-              </button>
-            </div>
-
+            <h5 class="card-title mb-3">
+              {{ isCounsellor ? "My Counsellor Calendar" : "My Appointments" }}
+            </h5>
             <FullCalendar
               :options="{
                 plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin],
@@ -247,52 +188,71 @@ onMounted(load);
                 slotMinTime: '09:00:00',
                 slotMaxTime: '17:00:00',
                 nowIndicator: true,
-                selectable: true,
-                initialDate: new Date(),
-                events,
-                eventClick: handleEventClick,
+                events: isCounsellor ? counsellorEvents : events,
                 headerToolbar: {
                   start: 'title',
-                  center: '',
                   end: 'dayGridMonth,timeGridWeek,timeGridDay prev,next today',
                 },
               }"
             />
           </div>
         </div>
+
+        <div v-if="isCounsellor && pending.length" class="card shadow-sm mt-4">
+          <div class="card-body">
+            <h6 class="fw-semibold mb-3">Pending Requests</h6>
+            <div
+              v-for="p in pending"
+              :key="p.id"
+              class="border-bottom pb-2 mb-2"
+            >
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <div class="fw-semibold">{{ p.title }}</div>
+                  <div class="text-muted small">
+                    {{ new Date(p.startISO || p.startTS).toLocaleString() }} -
+                    {{ new Date(p.endISO || p.endTS).toLocaleTimeString() }}
+                  </div>
+                </div>
+                <div>
+                  <button
+                    class="btn btn-sm btn-success me-2"
+                    @click="changeStatus(p.id, 'confirmed')"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    class="btn btn-sm btn-danger"
+                    @click="changeStatus(p.id, 'cancelled')"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div class="col-12 col-lg-5">
+      <div class="col-lg-5" v-if="!isCounsellor">
         <div class="card shadow-sm">
           <div class="card-body">
-            <h3 class="h6 mb-3">Create appointment</h3>
-
-            <div v-if="error" class="alert alert-danger py-2">{{ error }}</div>
-            <div v-if="success" class="alert alert-success py-2">
-              {{ success }}
-            </div>
+            <h6 class="fw-semibold mb-3">Book Appointment</h6>
+            <div v-if="error" class="alert alert-danger">{{ error }}</div>
+            <div v-if="success" class="alert alert-success">{{ success }}</div>
 
             <div class="mb-3">
               <label class="form-label">Title</label>
               <input
-                class="form-control"
                 v-model.trim="form.title"
+                class="form-control"
                 maxlength="120"
-                placeholder="e.g., Check-in session"
-                aria-describedby="titleHelp"
               />
-              <div id="titleHelp" class="form-text">
-                Min 3 chars; no special HTML.
-              </div>
             </div>
 
             <div class="mb-3">
               <label class="form-label">Counsellor</label>
-              <select
-                class="form-select"
-                v-model="form.counsellorUid"
-                @change="onCounsellorChange"
-              >
+              <select v-model="form.counsellorUid" class="form-select">
                 <option value="">Select…</option>
                 <option v-for="c in counsellors" :key="c.uid" :value="c.uid">
                   {{ c.name || c.email || c.uid }}
@@ -333,34 +293,22 @@ onMounted(load);
                 v-model.trim="form.notes"
                 maxlength="800"
               ></textarea>
-              <div class="form-text">Max 800 chars.</div>
             </div>
 
-            <div class="d-grid gap-2">
-              <button
-                class="btn btn-primary"
-                :disabled="saving"
-                @click="submit"
+            <button
+              class="btn btn-primary w-100"
+              :disabled="saving"
+              @click="submit"
+            >
+              <span v-if="!saving">Book Appointment</span>
+              <span v-else
+                ><span class="spinner-border spinner-border-sm me-1"></span
+                >Saving…</span
               >
-                <span v-if="!saving">Book Appointment</span>
-                <span v-else
-                  ><span class="spinner-border spinner-border-sm me-1"></span>
-                  Saving…</span
-                >
-              </button>
-              <button
-                class="btn btn-light border"
-                @click="resetForm"
-                :disabled="saving"
-              >
-                Reset
-              </button>
-            </div>
+            </button>
 
-            <hr class="my-4" />
-            <p class="small text-muted mb-0">
-              Rules: 30–120 mins • 9am–5pm • No past times • Counsellor conflict
-              checks • Cancel by clicking your event.
+            <p class="small text-muted mt-3 mb-0">
+              Rules: 30–120 mins • 9am–5pm • No past times • Conflict checks.
             </p>
           </div>
         </div>
@@ -372,9 +320,6 @@ onMounted(load);
 <style scoped>
 .container {
   padding-top: 100px;
-}
-.fc .bg-danger-subtle {
-  background-color: rgba(220, 53, 69, 0.15) !important;
 }
 .fc .bg-warning {
   background-color: #ffc107 !important;
