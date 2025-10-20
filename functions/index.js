@@ -430,8 +430,8 @@ exports.geocode = onRequest(
   },
   async (req, res) => {
     const ALLOWED_ORIGINS = new Set([
+      "https://youth-wellbeing-48d40.web.app",
       "http://localhost:5173",
-      "https://youth-wellbeing-48d40.web.app/location",
     ]);
 
     const origin = req.headers.origin || "";
