@@ -319,7 +319,7 @@ onMounted(load);
 
 <style scoped>
 .container {
-  padding-top: 100px;
+  padding-top: 150px;
 }
 .fc .bg-warning {
   background-color: #ffc107 !important;

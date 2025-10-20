@@ -821,15 +821,22 @@ exports.listAppointmentsForUser = onCall(
     }
     if (!allowed) throw new Error("permission_denied");
 
-    const [s1, s2] = await Promise.all([
-      db.collection("appointments").where("createdByUid", "==", uid).get(),
-      db.collection("appointments").where("attendeeUid", "==", uid).get(),
-    ]);
+    const s1 = await db
+      .collection("appointments")
+      .where("createdByUid", "in", [uid])
+      .get();
 
-    const rows = [...s1.docs, ...s2.docs].map((d) => ({
-      id: d.id,
-      ...d.data(),
-    }));
+    const s2 = await db
+      .collection("appointments")
+      .where("attendeeUid", "in", [uid])
+      .get();
+
+    const combined = new Map();
+    [...s1.docs, ...s2.docs].forEach((d) => {
+      if (!combined.has(d.id)) combined.set(d.id, { id: d.id, ...d.data() });
+    });
+    const rows = Array.from(combined.values());
+
     rows.sort((a, b) => (a.startTS || 0) - (b.startTS || 0));
     return rows.map((a) => ({
       id: a.id,

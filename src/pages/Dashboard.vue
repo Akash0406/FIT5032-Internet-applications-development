@@ -278,6 +278,9 @@
         </div>
       </div>
     </div>
+    <div class="mt-4">
+      <UserAppointments />
+    </div>
   </div>
 </template>
 
@@ -300,6 +303,7 @@ import {
   setWorkshopRating,
   deleteWorkshop,
 } from "@/services/workshopService";
+import UserAppointments from "@/components/UserAppointments.vue";
 
 const profile = ref({});
 const role = ref("");
