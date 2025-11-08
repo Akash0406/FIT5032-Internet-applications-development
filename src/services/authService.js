@@ -1,75 +1,86 @@
-const USERS_KEY = "users";
-const SESSION_KEY = "session";
+import { auth, db } from "@/firebase";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  updateProfile,
+  sendPasswordResetEmail,
+  signOut,
+} from "firebase/auth";
+import {
+  doc,
+  setDoc,
+  getDoc,
+  updateDoc,
+  serverTimestamp,
+} from "firebase/firestore";
 
-// --- helpers ---
-function readUsers() {
-  return JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
-}
-function writeUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
-function writeSession(session) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-}
-export function getCurrentUser() {
-  const s = localStorage.getItem(SESSION_KEY);
-  return s ? JSON.parse(s) : null;
-}
-export function logout() {
-  localStorage.removeItem(SESSION_KEY);
-}
-
-// SHA-256 hashing using Web Crypto
-async function hash(text) {
-  const enc = new TextEncoder().encode(text);
-  const buf = await crypto.subtle.digest("SHA-256", enc);
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-// --- public API ---
-export async function registerUser({ name, email, password }) {
-  const users = readUsers();
-  const exists = users.some(
-    (u) => u.email.toLowerCase() === email.toLowerCase()
+// creates user and saves base profile with role
+export async function registerUser({ name, email, password, role }) {
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (name) await updateProfile(cred.user, { displayName: name });
+  await setDoc(
+    doc(db, "users", cred.user.uid),
+    {
+      uid: cred.user.uid,
+      name: name || "",
+      email,
+      role, // 'youth' | 'counsellor'
+      profileComplete: false,
+      createdAt: serverTimestamp(),
+    },
+    { merge: true }
   );
-  if (exists) throw new Error("Email already registered");
-
-  const passwordHash = await hash(password);
-  const newUser = {
-    id: crypto.randomUUID(),
-    name: name.trim(),
-    email: email.trim(),
-    passwordHash,
-    role: "youth",
-    createdAt: new Date().toISOString(),
-  };
-  users.push(newUser);
-  writeUsers(users);
-  return {
-    id: newUser.id,
-    name: newUser.name,
-    email: newUser.email,
-    role: newUser.role,
-  };
+  return cred.user;
 }
 
-export async function loginUser({ email, password }) {
-  const users = readUsers();
-  const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-  if (!user) throw new Error("Invalid email or password");
+// logs in with email/password
+export function loginUser({ email, password }) {
+  return signInWithEmailAndPassword(auth, email, password);
+}
 
-  const passwordHash = await hash(password);
-  if (passwordHash !== user.passwordHash)
-    throw new Error("Invalid email or password");
+// sends password reset email
+export function resetPassword(email) {
+  return sendPasswordResetEmail(auth, email);
+}
 
-  // create "session"
-  writeSession({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-  });
-  return getCurrentUser();
+// subscribes to auth changes
+export function onUserStateChange(cb) {
+  return onAuthStateChanged(auth, cb);
+}
+
+// returns current user
+export function getCurrentUser() {
+  return auth.currentUser;
+}
+
+// signs out
+export function logout() {
+  return signOut(auth);
+}
+
+// fetches user document
+export async function fetchUserDoc(uid) {
+  const snap = await getDoc(doc(db, "users", uid));
+  return snap.exists() ? snap.data() : null;
+}
+
+// updates user document fields
+export async function updateUserDoc(uid, data) {
+  await updateDoc(doc(db, "users", uid), data);
+}
+
+// maps firebase errors to readable text
+export function mapAuthError(err) {
+  const code = err?.code || "";
+  const map = {
+    "auth/invalid-email": "Invalid email address.",
+    "auth/user-disabled": "This account is disabled.",
+    "auth/user-not-found": "No account found with this email.",
+    "auth/wrong-password": "Incorrect password.",
+    "auth/email-already-in-use": "Email is already registered.",
+    "auth/weak-password": "Password is too weak.",
+    "auth/too-many-requests": "Too many attempts. Try again later.",
+  };
+  return map[code] || "Something went wrong. Please try again.";
 }

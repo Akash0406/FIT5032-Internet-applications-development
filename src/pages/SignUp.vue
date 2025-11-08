@@ -1,71 +1,110 @@
 <template>
-  <Navbar />
-  <div class="row justify-content-center">
+  <div class="row page-container justify-content-center">
     <div class="col-12 col-sm-10 col-md-8 col-lg-6">
       <div class="card shadow-sm">
         <div class="card-body">
           <h2 class="h4 mb-3">Create your account</h2>
 
+          <div v-if="errorBanner" class="alert alert-danger py-2">
+            {{ errorBanner }}
+          </div>
+          <div v-if="success" class="alert alert-success py-2">
+            Account created. Let’s set up your profile…
+          </div>
+
           <form @submit.prevent="onSubmit" novalidate>
-            <!-- Name -->
             <div class="mb-3">
               <label class="form-label">Full Name</label>
               <input
                 v-model.trim="name"
                 class="form-control"
                 type="text"
-                required
-                placeholder="Emma Williams"
+                placeholder="Akash Kumar Singh"
               />
               <div v-if="errors.name" class="text-danger small mt-1">
                 {{ errors.name }}
               </div>
             </div>
 
-            <!-- Email -->
             <div class="mb-3">
               <label class="form-label">Email</label>
               <input
                 v-model.trim="email"
                 class="form-control"
                 type="email"
-                required
-                placeholder="emma@example.com"
+                autocomplete="username"
               />
               <div v-if="errors.email" class="text-danger small mt-1">
                 {{ errors.email }}
               </div>
             </div>
 
-            <!-- Password -->
             <div class="mb-3">
               <label class="form-label">Password</label>
-              <input
-                v-model="password"
-                class="form-control"
-                type="password"
-                required
-                minlength="8"
-              />
+              <div class="input-group">
+                <input
+                  :type="showPass ? 'text' : 'password'"
+                  v-model="password"
+                  class="form-control"
+                  autocomplete="new-password"
+                />
+                <button
+                  class="btn btn-outline-secondary"
+                  type="button"
+                  @click="showPass = !showPass"
+                >
+                  {{ showPass ? "Hide" : "Show" }}
+                </button>
+              </div>
               <div class="form-text">
-                Must be at least 8 characters, include a letter and a number.
+                8+ chars, include a letter and a number.
               </div>
               <div v-if="errors.password" class="text-danger small mt-1">
                 {{ errors.password }}
               </div>
             </div>
 
-            <!-- Confirm Password -->
             <div class="mb-3">
               <label class="form-label">Confirm Password</label>
               <input
+                :type="showPass ? 'text' : 'password'"
                 v-model="confirm"
                 class="form-control"
-                type="password"
-                required
+                autocomplete="new-password"
               />
               <div v-if="errors.confirm" class="text-danger small mt-1">
                 {{ errors.confirm }}
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label d-block mb-2">I am</label>
+              <div class="d-flex gap-3">
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="radio"
+                    id="role-youth"
+                    value="youth"
+                    v-model="role"
+                  />
+                  <label class="form-check-label" for="role-youth">Youth</label>
+                </div>
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="radio"
+                    id="role-counsellor"
+                    value="counsellor"
+                    v-model="role"
+                  />
+                  <label class="form-check-label" for="role-counsellor"
+                    >Counsellor</label
+                  >
+                </div>
+              </div>
+              <div v-if="errors.role" class="text-danger small mt-1">
+                {{ errors.role }}
               </div>
             </div>
 
@@ -74,19 +113,15 @@
                 v-if="submitting"
                 class="spinner-border spinner-border-sm me-2"
               ></span>
-              Create Account
+              Create account
             </button>
 
-            <p class="mt-3 mb-0 text-center">
-              Already have an account?
-              <RouterLink to="/signin">Sign in</RouterLink>
-            </p>
+            <div class="text-center mt-3">
+              <RouterLink class="small" :to="{ name: 'signin' }"
+                >Already have an account? Sign in</RouterLink
+              >
+            </div>
           </form>
-
-          <!-- Success alert -->
-          <div v-if="success" class="alert alert-success mt-3">
-            Account created. Redirecting to sign in…
-          </div>
         </div>
       </div>
     </div>
@@ -94,10 +129,9 @@
 </template>
 
 <script setup>
-import { reactive, ref } from "vue";
+import { ref } from "vue";
 import { useRouter, RouterLink } from "vue-router";
-import { registerUser } from "@/services/authService";
-import Navbar from "@/components/Navbar.vue";
+import { registerUser, mapAuthError } from "@/services/authService";
 
 const router = useRouter();
 
@@ -105,42 +139,63 @@ const name = ref("");
 const email = ref("");
 const password = ref("");
 const confirm = ref("");
+const role = ref("");
+
+const showPass = ref(false);
+const errors = ref({
+  name: "",
+  email: "",
+  password: "",
+  confirm: "",
+  role: "",
+});
 const submitting = ref(false);
 const success = ref(false);
-const errors = reactive({ name: "", email: "", password: "", confirm: "" });
+const errorBanner = ref("");
 
+// validates signup fields incl role
 function validate() {
-  errors.name = name.value.length < 2 ? "Please enter your full name." : "";
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  errors.email = emailRegex.test(email.value)
-    ? ""
-    : "Enter a valid email address.";
-  const hasLetter = /[A-Za-z]/.test(password.value);
-  const hasNumber = /[0-9]/.test(password.value);
-  errors.password =
-    password.value.length < 8 || !hasLetter || !hasNumber
-      ? "Password must be 8+ chars and include a letter and a number."
-      : "";
-  errors.confirm =
-    password.value !== confirm.value ? "Passwords do not match." : "";
-  return !errors.name && !errors.email && !errors.password && !errors.confirm;
+  errors.value = { name: "", email: "", password: "", confirm: "", role: "" };
+  const n = name.value.trim();
+  const e = email.value.trim().toLowerCase();
+  const p = password.value;
+  const validRole = role.value === "youth" || role.value === "counsellor";
+  if (n.length < 2) errors.value.name = "Please enter your full name.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+    errors.value.email = "Enter a valid email address.";
+  if (!(p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p)))
+    errors.value.password =
+      "Password must be 8+ chars with a letter and a number.";
+  if (p !== confirm.value) errors.value.confirm = "Passwords do not match.";
+  if (!validRole) errors.value.role = "Please select Youth or Counsellor.";
+  return Object.values(errors.value).every((v) => !v);
 }
 
+// creates user and routes to onboarding
 async function onSubmit() {
+  errorBanner.value = "";
+  success.value = false;
   if (!validate()) return;
   submitting.value = true;
   try {
     await registerUser({
-      name: name.value,
-      email: email.value,
+      name: name.value.trim(),
+      email: email.value.trim().toLowerCase(),
       password: password.value,
+      role: role.value,
     });
     success.value = true;
-    setTimeout(() => router.push({ name: "signin" }), 900);
+    router.replace({ name: "onboarding" });
   } catch (e) {
-    errors.email = e.message || "Registration failed.";
+    errorBanner.value = mapAuthError(e);
   } finally {
     submitting.value = false;
   }
 }
 </script>
+
+<style>
+.page-container {
+  padding-top: 100px;
+}
+</style>
